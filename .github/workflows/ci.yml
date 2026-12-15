@@ -65,6 +65,26 @@ jobs:
       - run: pip install target/wheels/tamperlog-*.whl
       - run: pytest -q crates/tamperlog-py/tests
 
+  doc-examples:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Every rust block in docs/book and skills/tamperlog is built and run
+      # against the workspace crates, then the skill's checker runs over them.
+      - run: python3 .github/scripts/doc_examples.py
+
   wasm:
     runs-on: ubuntu-latest
     steps:

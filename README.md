@@ -5,6 +5,8 @@
 
 A tamper-evident audit log for Postgres, honest about what it cannot detect.
 
+Documentation: [tamperlog.satyakwok.dev](https://tamperlog.satyakwok.dev). Verify an export in your browser: [tamperlog.satyakwok.dev/verify](https://tamperlog.satyakwok.dev/verify/).
+
 ## What is tamperlog?
 
 Think of a receipt book where every new page carries a fingerprint of the page before it.
@@ -74,7 +76,7 @@ println!("{}", chain.verify()); // OK: 1 row, last hash 9c1f...
 | Any language, over HTTP | [`tamperlog-server`](crates/tamperlog-server): append, read, anchor, verify, export |
 | Any storage | `Record::to_json` and `Record::from_json`: one line per record, verify with `Verifier` |
 | Python | [`tamperlog` for Python](crates/tamperlog-py): `KeyRing`, `Chain`, `verify_export` |
-| A browser | [the verifier page](crates/tamperlog-wasm): drop an export and its anchors, nothing is uploaded |
+| A browser | [the verifier page](https://tamperlog.satyakwok.dev/verify/) ([source](crates/tamperlog-wasm)): drop an export and its anchors, nothing is uploaded |
 | A shell | `tamperlog verify` on an export, no database needed |
 | Python, no build step | [`tools/verify.py`](tools/verify.py), standard library only |
 
@@ -156,6 +158,10 @@ Single appends are bound by commit latency; use `append_batch` for bulk writes.
 - `#![forbid(unsafe_code)]` everywhere; cryptography comes from RustCrypto (`sha2`, `hmac`), nothing is hand-rolled.
 - SHA-256 / HMAC-SHA256: NIST-approved, verifiable in SQL with Postgres `sha256()` (HMAC via pgcrypto `hmac()`).
 - Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
+
+## AI coding assistants
+
+Usage rules for assistants are in [`context7.json`](context7.json) and on the [AI agents page](https://tamperlog.satyakwok.dev/ai-agents.html). An agent skill with tested examples and a checker is in [`skills/tamperlog`](skills/tamperlog): `npx skills add satyakwok/tamperlog`.
 
 ## Security
 

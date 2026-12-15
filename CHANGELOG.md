@@ -48,6 +48,11 @@ the project uses Semantic Versioning.
 - Python package (`crates/tamperlog-py`, PyO3 and maturin, one abi3 wheel
   for Python 3.9 and newer): `KeyRing`, `Chain` and `verify_export`, tested
   with the shared vectors.
+- Documentation site at https://tamperlog.satyakwok.dev with guides, a
+  cookbook, the specification, `llms.txt` and `llms-full.txt`. Every Rust
+  example in it runs in CI.
+- Agent skill (`skills/tamperlog`) with a checker for rule violations, and
+  `context7.json` with the same usage rules.
 - Browser verifier (`crates/tamperlog-wasm`, wasm-bindgen): `verify` returns
   the `tamperlog verify --json` object, and a static page verifies an export
   and its anchors by drag and drop, without uploading anything. The core

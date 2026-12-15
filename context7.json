@@ -1,0 +1,19 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "tamperlog",
+  "description": "A tamper-evident audit log for Postgres, in Rust: keyed hash chains (HMAC-SHA256 with key epochs), tip anchors outside the database, streaming verification with precise verdicts, an offline CLI, an HTTP server, Python bindings and a browser verifier.",
+  "excludeFolders": ["docs/book", "fuzz", "assets", ".github", "skills", "crates/tamperlog/tests/vectors", "crates/tamperlog/benches"],
+  "excludeFiles": ["CHANGELOG.md", "SECURITY.md"],
+  "rules": [
+    "Always use a keyed KeyRing with epoch 1 or higher and a key of at least 32 bytes, for example KeyRing::parse(\"1:KEY_HEX\") with 64 hex characters. Epoch 0 (an empty KeyRing) is unkeyed SHA-256 and is for legacy chains only.",
+    "Keep keys off the database host and never log them: load them from the environment or a secret manager, and never print the key spec string.",
+    "Anchor on a schedule (PgStore::anchor) to storage the database owner cannot rewrite, and always verify with anchors: without them, rows deleted from the end of a chain go unnoticed.",
+    "Payloads must have no floats (store money as integer minor units or strings), integers within +-(2^53-1), and ASCII object keys.",
+    "Treat every verdict except Verdict::Ok as a failure, and match Verdict and BreakReason with a wildcard arm: both are non_exhaustive.",
+    "Use PgStore::append_batch for bulk writes, and PgStore::append_in (feature sqlx-08) to commit the audit row in the same transaction as the business change.",
+    "Never UPDATE or DELETE rows of tamperlog_events, and never edit a released tamperlog migration.",
+    "Records read from files or the database (Record::from_json, ExportReader, PgStore::records) are untrusted until a Verifier returns Verdict::Ok for them.",
+    "Rotate keys by adding a higher epoch (\"1:OLD_HEX,2:NEW_HEX\"); never reuse an epoch number for a different key, and never drop an epoch that rows still use.",
+    "Redaction is opt-in: payloads are stored exactly as given unless feature redact is on and EventBuilder::redact_secrets is called, so keep secrets out of payloads."
+  ]
+}

@@ -76,7 +76,7 @@ async fn run(config: Config) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot connect to the database: {e}"))?;
     let store =
-        tamperlog::PgStore::from_pool(pool.clone(), KeyRing::new()).map_err(|e| e.to_string())?;
+        tamperlog::PgStore::from_pool(pool.clone(), keys.clone()).map_err(|e| e.to_string())?;
     store
         .migrate()
         .await

@@ -1,0 +1,26 @@
+[book]
+title = "tamperlog"
+description = "A tamper-evident audit log for Postgres, honest about what it cannot detect."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+# Two renderers: book/html is the site, book/markdown has every page with its
+# includes resolved, which build-llms.py joins into llms-full.txt.
+[output.html]
+site-url = "/"
+git-repository-url = "https://github.com/satyakwok/tamperlog"
+edit-url-template = "https://github.com/satyakwok/tamperlog/edit/main/docs/book/{path}"
+# Keep quotes as written, so the rules on the AI agents page stay equal to
+# context7.json byte for byte.
+smart-punctuation = false
+
+# The examples need the tamperlog crates, which the Rust Playground does not
+# have, and running them there would send code to a third-party service.
+[output.html.playground]
+runnable = false
+
+[output.markdown]
