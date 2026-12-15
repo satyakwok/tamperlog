@@ -11,6 +11,7 @@ use crate::verify::Verdict;
 use reliakit_circuit::{CircuitBreaker, State};
 use reliakit_health::{Criticality, Health, HealthReport};
 use reliakit_timeout::Timeout;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -80,6 +81,9 @@ pub enum SinkOutcome {
     TimedOut,
     /// The circuit is open; the sink was not called.
     Skipped,
+    /// An earlier write to this sink timed out and has not returned yet; the
+    /// sink was not called again.
+    Busy,
 }
 
 /// Per-sink outcome of [`Anchorer::anchor`].
@@ -104,6 +108,10 @@ impl AnchorReport {
 struct Slot {
     sink: Arc<dyn AnchorSink>,
     breaker: Mutex<CircuitBreaker>,
+    /// Set while a write runs on a blocking thread. A timed-out write keeps
+    /// running; while it does, the sink is not called again, so a hung sink
+    /// holds at most one thread.
+    busy: Arc<AtomicBool>,
 }
 
 /// Fans an anchor out to every configured sink.
@@ -133,6 +141,7 @@ impl Anchorer {
             .map(|sink| Slot {
                 sink,
                 breaker: Mutex::new(CircuitBreaker::new(cfg.failure_threshold, cfg.cooldown_ms)),
+                busy: Arc::new(AtomicBool::new(false)),
             })
             .collect();
         Anchorer {
@@ -152,6 +161,10 @@ impl Anchorer {
         let mut outcomes = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
             let name = slot.sink.name().to_string();
+            if slot.busy.load(Ordering::Acquire) {
+                outcomes.push((name, SinkOutcome::Busy));
+                continue;
+            }
             let now = self.now_ms();
             let allowed = lock(&slot.breaker).allow(now);
             if !allowed {
@@ -161,7 +174,13 @@ impl Anchorer {
             let deadline = self.timeout.start(now);
             let sink = Arc::clone(&slot.sink);
             let a = anchor.clone();
-            let task = tokio::task::spawn_blocking(move || sink.write(&a));
+            let busy = Arc::clone(&slot.busy);
+            busy.store(true, Ordering::Release);
+            let task = tokio::task::spawn_blocking(move || {
+                let r = sink.write(&a);
+                busy.store(false, Ordering::Release);
+                r
+            });
             let budget = Duration::from_millis(deadline.remaining(self.now_ms()));
             let outcome = match tokio::time::timeout(budget, task).await {
                 Ok(Ok(Ok(()))) => SinkOutcome::Written,
@@ -215,7 +234,8 @@ impl Anchorer {
 pub fn verdict_health(v: &Verdict) -> Health {
     match v {
         Verdict::Ok { .. } => Health::Healthy,
-        Verdict::KeyEpochUnknown { .. } => Health::Degraded,
+        // Unverifiable rows are not healthy: they may hide an edited epoch.
+        Verdict::KeyEpochUnknown { .. } => Health::Unhealthy,
         Verdict::Broken { .. } | Verdict::TruncatedSinceAnchor { .. } => Health::Unhealthy,
     }
 }
@@ -289,6 +309,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hung_sink_is_not_called_again_while_busy() {
+        let a = Anchorer::new(
+            vec![Arc::new(Slow)],
+            AnchorerConfig::new()
+                .with_write_budget_ms(20)
+                .with_failure_threshold(100),
+        );
+        assert_eq!(
+            a.anchor(anchor()).await.outcomes[0].1,
+            SinkOutcome::TimedOut
+        );
+        assert_eq!(a.anchor(anchor()).await.outcomes[0].1, SinkOutcome::Busy);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(
+            a.anchor(anchor()).await.outcomes[0].1,
+            SinkOutcome::TimedOut
+        );
+    }
+
+    #[tokio::test]
     async fn slow_sink_times_out() {
         let a = Anchorer::new(
             vec![Arc::new(Slow)],
@@ -309,7 +349,7 @@ mod tests {
             row_id: 1,
             epoch: 2,
         };
-        assert_eq!(a.health(Some(&v)).overall(), Health::Degraded);
+        assert_eq!(a.health(Some(&v)).overall(), Health::Unhealthy);
         let v = Verdict::TruncatedSinceAnchor { anchor: anchor() };
         assert_eq!(a.health(Some(&v)).overall(), Health::Unhealthy);
     }
