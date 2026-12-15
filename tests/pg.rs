@@ -217,3 +217,40 @@ async fn key_rotation_in_the_database() {
         }
     );
 }
+
+#[tokio::test]
+async fn hashes_are_recomputable_in_sql() {
+    let Some(legacy) = store("hashes_are_recomputable_in_sql", KeyRing::new()).await else {
+        return;
+    };
+    let chain = chain_id("sql");
+    legacy.append(&event(&chain, 1)).await.unwrap();
+    let key = vec![0x5a; 32];
+    let keyed = PgStore::new(
+        legacy.pool().clone(),
+        KeyRing::new().with_key(1, key.clone()).unwrap(),
+    );
+    keyed.append(&event(&chain, 2)).await.unwrap();
+    sqlx::query("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        .execute(legacy.pool())
+        .await
+        .unwrap();
+    let rows: Vec<(i64, bool, bool)> = sqlx::query_as(
+        "WITH t AS (
+           SELECT row_id, key_epoch, payload_hash, event_hash, payload_canonical,
+                  convert_to(concat_ws('|', coalesce(prev_hash, ''), payload_hash, event_type,
+                             actor_type, action, event_time, chain_id), 'UTF8') AS input
+           FROM tamperlog_events WHERE chain_id = $1)
+         SELECT row_id,
+                encode(sha256(convert_to(payload_canonical, 'UTF8')), 'hex') = payload_hash,
+                CASE WHEN key_epoch = 0 THEN encode(sha256(input), 'hex')
+                     ELSE encode(hmac(input, $2, 'sha256'), 'hex') END = event_hash
+         FROM t ORDER BY row_id",
+    )
+    .bind(&chain)
+    .bind(&key)
+    .fetch_all(legacy.pool())
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![(1, true, true), (2, true, true)]);
+}
