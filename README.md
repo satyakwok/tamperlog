@@ -27,11 +27,9 @@ tamperlog makes every edit, deletion or reordering of stored rows detectable, an
 
 ## Install
 
-```sh
-cargo add tamperlog
-```
+`cargo add tamperlog`, plus optional features:
 
-- `postgres`: migration, locked append that cannot fork, paginated verify, JSONL export, `anchor()`.
+- `postgres`: migration, locked `append` that cannot fork, `append_batch`, paginated verify, JSONL export, `anchor()`.
 - `anchorer`: time-bounded, circuit-broken anchor sinks and a health report (included by `postgres`).
 
 ## Quickstart
@@ -45,8 +43,6 @@ chain.record("invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 })
 chain.record("invoice.refunded", "admin", "refund", serde_json::json!({ "invoice": 42 }))?;
 println!("{}", chain.verify()); // OK: 2 rows, last hash 9c1f...
 ```
-
-`Chain` tracks row ids and previous hashes; `record::seal` is the low-level building block.
 
 ## Postgres
 
@@ -66,8 +62,6 @@ println!("{}", store.verify("billing", read_anchors("anchors.jsonl")?).await?);
 
 ## What it does not detect
 
-tamperlog makes tampering visible; it does not make it impossible.
-
 | Case | Why | Mitigation |
 |---|---|---|
 | Rows deleted from the end, no anchor past them | A shorter chain is still a valid chain | Anchor often, to storage the database owner cannot rewrite |
@@ -80,18 +74,27 @@ tamperlog makes tampering visible; it does not make it impossible.
 
 ```sh
 AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
+# exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error
 ```
-
-Exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error.
 
 ## Performance
 
-Measured with `cargo bench` on a 6 vCPU AMD EPYC VPS (11 GiB RAM), Postgres 17 in Docker on the same host, default settings: `seal` 3.9 µs per row; in-memory verify of 1M HMAC rows 2.4 s (~415k rows/s); Postgres append ~120 rows/s with 1 writer and ~190 rows/s with 8 writers on one chain (each append is its own committed transaction); paginated verify of 100k rows 1.4 s (~70k rows/s).
+Rough numbers on a small cloud VM. Run `cargo bench` to measure on your hardware.
+
+| Operation | Throughput |
+|---|---|
+| `seal` one row (HMAC) | ~260k rows/s |
+| Verify in memory (1M HMAC rows) | ~415k rows/s |
+| `PgStore::append`, 1 writer | ~130 rows/s |
+| `PgStore::append`, 8 writers on one chain | ~320 rows/s |
+| `PgStore::append_batch`, 1,000 events per call | ~24k rows/s |
+| `PgStore::verify`, paginated | ~100k rows/s |
+
+Single appends are bound by commit latency; use `append_batch` for bulk writes.
 
 ## Safety
 
-- `#![forbid(unsafe_code)]` in the library and the CLI.
-- Cryptography comes from RustCrypto (`sha2`, `hmac`); nothing is hand-rolled.
+- `#![forbid(unsafe_code)]` everywhere; cryptography comes from RustCrypto (`sha2`, `hmac`), nothing is hand-rolled.
 - SHA-256 / HMAC-SHA256: NIST-approved, verifiable in SQL with Postgres `sha256()` (HMAC via pgcrypto `hmac()`).
 - Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
 
