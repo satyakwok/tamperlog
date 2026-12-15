@@ -105,7 +105,8 @@ impl fmt::Display for Verdict {
         match self {
             Verdict::Ok { checked, last_hash } => write!(
                 f,
-                "OK: {checked} rows, last hash {}",
+                "OK: {checked} row{}, last hash {}",
+                if *checked == 1 { "" } else { "s" },
                 last_hash.as_deref().unwrap_or("(none)")
             ),
             Verdict::Broken { row_id, reason } => write!(f, "BROKEN at row {row_id}: {reason}"),
