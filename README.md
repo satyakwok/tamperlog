@@ -42,7 +42,10 @@ tamperlog makes every edit, deletion or reordering of stored rows detectable, an
 
 ## Install
 
-`cargo add tamperlog`, plus the optional `postgres` feature: migration, locked `append` that cannot fork, `append_batch`, paginated verify, export, time-bounded and circuit-broken anchor sinks, health report.
+`cargo add tamperlog`, plus optional features:
+
+- `postgres`: migration, locked `append` that cannot fork, `append_batch`, paginated verify, export, time-bounded and circuit-broken anchor sinks, health report.
+- `redact`: opt-in secret redaction before storing (`EventBuilder::redact_secrets`).
 
 ## Quickstart
 
@@ -59,6 +62,14 @@ let paid = chain.event(EventType::new("invoice.paid")?)
 chain.append(&paid)?;
 println!("{}", chain.verify()); // OK: 1 row, last hash 9c1f...
 ```
+
+## Payload rules
+
+- No floats: store money as integer minor units (`1999` cents) or as strings.
+- Integers must be within +-(2^53 - 1), so JavaScript reads them exactly.
+- Object keys must be ASCII.
+- At most 128 levels of nesting and 1 MiB of canonical JSON per payload.
+- Payloads are stored exactly as given; redaction is opt-in (`redact_secrets`, feature `redact`).
 
 ## Postgres
 

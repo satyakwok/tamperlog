@@ -28,6 +28,11 @@ the project uses Semantic Versioning.
   `Action`, `EventTime`; `Event::builder`; `Record` with getters; `Error`
   with `ErrorKind`, wrapping database and I/O errors; no third-party types.
 - In-memory `Chain` API.
+- Payloads are stored exactly as given. Secret redaction (the rules of the
+  original TypeScript writer) is opt-in: `EventBuilder::redact_secrets`,
+  feature `redact`.
+- `Actor` accepts 1 to 128 chars of `[A-Za-z0-9._:@-]`, such as `user:42` or
+  an email address.
 - Frozen hash format v1 test vectors, cross-checked with an independent
   implementation.
 - `STABILITY.md` and a public API snapshot checked in CI.
@@ -38,6 +43,10 @@ the project uses Semantic Versioning.
 
 ### Security
 
+- Event hashes and anchor hashes are compared in constant time (HMAC
+  `verify_slice`, `subtle`).
+- An append retried after a lost commit finds the earlier attempt by its row
+  id and hash, so a concurrent writer in between cannot cause a duplicate.
 - Deleting the oldest rows is detected: a stream must start at row 1 unless
   the caller resumes from a checkpoint.
 - A verifier with keys rejects unkeyed (epoch 0) rows by default, so a chain

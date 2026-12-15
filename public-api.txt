@@ -383,6 +383,7 @@ pub fn tamperlog::EventBuilder::action(self, tamperlog::Action) -> Self
 pub fn tamperlog::EventBuilder::actor(self, tamperlog::Actor) -> Self
 pub fn tamperlog::EventBuilder::build(self) -> core::result::Result<tamperlog::Event, tamperlog::Error>
 pub fn tamperlog::EventBuilder::payload(self, impl serde_core::ser::Serialize) -> Self
+pub fn tamperlog::EventBuilder::redact_secrets(self) -> Self
 pub fn tamperlog::EventBuilder::time(self, tamperlog::EventTime) -> Self
 impl core::clone::Clone for tamperlog::EventBuilder
 pub fn tamperlog::EventBuilder::clone(&self) -> Self

@@ -11,7 +11,9 @@ the old one, and readers keep accepting the old one.
 - **Hash format v1.** Canonical payload encoding, `payload_hash`, the
   `event_hash` input and its SHA-256 (epoch 0) and HMAC-SHA256 (epoch 1 and up)
   hashing. Frozen by the test vectors in `tests/vectors/`, which must never
-  change.
+  change. Redaction is not part of the format: it is an opt-in writer policy
+  (feature `redact`) applied before encoding, and verification never
+  re-applies it, so chains written with or without it verify the same way.
 - **Export format** `tamperlog.export` version 1: a header line
   `{"format":"tamperlog.export","version":1,"chain_id":"..."}`, then one record
   per line with the fields `v, chain_id, row_id, event_time, event_type,
