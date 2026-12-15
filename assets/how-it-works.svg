@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 292" width="640" height="292" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<title id="t">How tamperlog detects tampering</title>
+<desc id="d">Five rows, each linked to the previous one by its hash. Editing row 3 breaks the chain at row 3. Deleting rows 4 and 5 is caught by an anchor kept outside the database.</desc>
+<style>
+.bg{fill:#fff}.panel{fill:#f6f8fa;stroke:#d0d7de}.box{fill:#fff;stroke:#8c959f;stroke-width:1.5}
+.fg{fill:#1f2328}.mu{fill:#59636e}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ln{stroke:#59636e;stroke-width:2;fill:none}.ah{fill:#59636e}
+.ok{fill:#1a7f37}.red{fill:#cf222e}.rs{stroke:#cf222e;stroke-width:3;fill:none}.rl{stroke:#cf222e;stroke-width:2.5}
+.ac{stroke:#0969da;stroke-width:1.5;stroke-dasharray:4 4;fill:none}.acf{fill:#0969da}
+@media (prefers-color-scheme:dark){
+.bg{fill:#0d1117}.panel{fill:#161b22;stroke:#30363d}.box{fill:#0d1117;stroke:#6e7681}
+.fg{fill:#e6edf3}.mu{fill:#9198a1}.ln{stroke:#9198a1}.ah{fill:#9198a1}
+.ok{fill:#3fb950}.red{fill:#f85149}.rs{stroke:#f85149}.rl{stroke:#f85149}
+.ac{stroke:#4493f8}.acf{fill:#4493f8}}
+.a{animation-duration:10s;animation-iteration-count:infinite;animation-timing-function:linear}
+.s-ok{animation-name:sok}.s-br{animation-name:sbr;opacity:0}.s-tr{animation-name:str;opacity:0}
+.v-old{animation-name:vold}.v-new{animation-name:vnew;opacity:0}.x3{animation-name:vnew;opacity:0}
+.l-ok{animation-name:lok}.l-br{animation-name:lbr;opacity:0}.tail{animation-name:tail}.af{animation-name:str;opacity:0}
+@keyframes sok{0%,19%{opacity:1}21%,45%{opacity:0}47%,56%{opacity:1}58%,93%{opacity:0}95%,100%{opacity:1}}
+@keyframes sbr{0%,23%{opacity:0}25%,44%{opacity:1}46%,100%{opacity:0}}
+@keyframes str{0%,63%{opacity:0}66%,92%{opacity:1}94%,100%{opacity:0}}
+@keyframes vold{0%,19%{opacity:1}21%,45%{opacity:0}47%,100%{opacity:1}}
+@keyframes vnew{0%,19%{opacity:0}21%,45%{opacity:1}47%,100%{opacity:0}}
+@keyframes lok{0%,23%{opacity:1}25%,45%{opacity:0}47%,100%{opacity:1}}
+@keyframes lbr{0%,23%{opacity:0}25%,45%{opacity:1}47%,100%{opacity:0}}
+@keyframes tail{0%,57%{opacity:1}61%,92%{opacity:.1}95%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}
+</style>
+<rect class="bg" width="640" height="292" rx="10"/>
+<rect class="panel" x="6" y="8" width="628" height="150" rx="10"/>
+<text class="mu" x="18" y="32" font-size="14" font-weight="600">database</text>
+<rect class="box" x="14" y="52" width="96" height="92" rx="8"/><text class="mu" x="62.0" y="76" font-size="14" text-anchor="middle">row 1</text><text class="fg" x="62.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$120</text><text class="mu mono" x="62.0" y="128" font-size="13" text-anchor="middle">#a3f9</text>
+<line class="ln" x1="114" y1="98.0" x2="127" y2="98.0"/><path class="ah" d="M134 98.0l-9 -5v10z"/>
+<rect class="box" x="138" y="52" width="96" height="92" rx="8"/><text class="mu" x="186.0" y="76" font-size="14" text-anchor="middle">row 2</text><text class="fg" x="186.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$450</text><text class="mu mono" x="186.0" y="128" font-size="13" text-anchor="middle">#7b1c</text>
+<line class="ln" x1="238" y1="98.0" x2="251" y2="98.0"/><path class="ah" d="M258 98.0l-9 -5v10z"/>
+<rect class="box" x="262" y="52" width="96" height="92" rx="8"/><text class="mu" x="310.0" y="76" font-size="14" text-anchor="middle">row 3</text><text class="fg a v-old" x="310.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$990</text><text class="red a v-new" x="310.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$99</text><text class="mu mono" x="310.0" y="128" font-size="13" text-anchor="middle">#e04d</text><rect class="rs a x3" x="262" y="52" width="96" height="92" rx="8"/>
+<g class="a l-ok"><line class="ln" x1="362" y1="98.0" x2="375" y2="98.0"/><path class="ah" d="M382 98.0l-9 -5v10z"/></g>
+<g class="a l-br"><line class="rl" x1="362" y1="98.0" x2="370" y2="98.0"/><line class="rl" x1="374" y1="98.0" x2="382" y2="98.0"/><path class="rl" d="M366.0 92.0l12 12m0 -12l-12 12"/></g>
+<g class="a tail"><rect class="box" x="386" y="52" width="96" height="92" rx="8"/><text class="mu" x="434.0" y="76" font-size="14" text-anchor="middle">row 4</text><text class="fg" x="434.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$75</text><text class="mu mono" x="434.0" y="128" font-size="13" text-anchor="middle">#5c8a</text><line class="ln" x1="486" y1="98.0" x2="499" y2="98.0"/><path class="ah" d="M506 98.0l-9 -5v10z"/><rect class="box" x="510" y="52" width="96" height="92" rx="8"/><text class="mu" x="558.0" y="76" font-size="14" text-anchor="middle">row 5</text><text class="fg" x="558.0" y="104" font-size="21" font-weight="700" text-anchor="middle">$300</text><text class="mu mono" x="558.0" y="128" font-size="13" text-anchor="middle">#91fe</text></g>
+<path class="ac" d="M558.0 148V174"/><path class="acf" d="M558.0 179l-5 -9h10z"/>
+<rect class="panel" x="414" y="180" width="220" height="100" rx="10"/>
+<text class="mu" x="428" y="206" font-size="14" font-weight="600">anchor, kept elsewhere</text>
+<text class="fg mono" x="428" y="234" font-size="15">last row: 5 #91fe</text>
+<text class="red a af" x="428" y="262" font-size="14" font-weight="700">row 5 is missing</text>
+<rect class="rs a af" x="414" y="180" width="220" height="100" rx="10"/>
+<g class="a s-ok"><text class="ok" x="18" y="216" font-size="24" font-weight="700">OK: 5 rows</text><text class="mu" x="18" y="246" font-size="14">each row holds the hash of the row before</text></g>
+<g class="a s-br"><text class="red" x="18" y="216" font-size="24" font-weight="700">BROKEN at row 3</text><text class="mu" x="18" y="246" font-size="14">the edited row no longer matches its hash</text></g>
+<g class="a s-tr"><text class="red" x="18" y="216" font-size="24" font-weight="700">TRUNCATED</text><text class="mu" x="18" y="246" font-size="14">the anchor names a row that is gone</text></g>
+</svg>
