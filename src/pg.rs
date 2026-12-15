@@ -193,7 +193,7 @@ impl PgStore {
         page_size: i64,
     ) -> Result<Verdict, Error> {
         let mut st = verifier.start();
-        let mut after = 0_i64;
+        let mut after = to_i64(verifier.starts_after());
         loop {
             let page = self.page(chain_id, after, page_size).await?;
             let Some(last) = page.last() else { break };

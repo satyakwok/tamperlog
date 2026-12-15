@@ -73,7 +73,7 @@ tamperlog makes tampering visible; it does not make it impossible.
 | Rows deleted from the end, no anchor past them | A shorter chain is still a valid chain | Anchor often, to storage the database owner cannot rewrite |
 | Full rewrite by someone holding the key | They can produce a new valid chain | Keep keys off the database host; keep earlier anchors out of reach |
 | Rewrite of an unkeyed (epoch 0) chain | Anyone can recompute SHA-256 | Use keyed epochs and verify with `min_epoch(1)` |
-| Rows before the first row you verify | Verification starts where the stream starts | Verify from row 1 |
+| Rows before a checkpoint you resume from | `resume_from` trusts the checkpoint you give it | Keep checkpoints where the database owner cannot change them |
 | Events that were never written | A log only proves what it contains | Out of scope: emit events from every code path that changes data |
 
 ## CLI

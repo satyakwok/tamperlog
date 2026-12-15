@@ -147,6 +147,7 @@ pub struct Verifier {
     keys: KeyRing,
     anchors: BTreeMap<u64, Anchor>,
     min_epoch: u32,
+    resume: Option<Anchor>,
 }
 
 impl Verifier {
@@ -157,6 +158,7 @@ impl Verifier {
             keys,
             anchors: BTreeMap::new(),
             min_epoch: 0,
+            resume: None,
         }
     }
 
@@ -190,11 +192,45 @@ impl Verifier {
         self
     }
 
+    /// Verify only the rows after a trusted checkpoint, such as an anchor kept
+    /// outside the database. The stream must then start at
+    /// `checkpoint.row_id + 1` and link to `checkpoint.event_hash`. Without a
+    /// checkpoint the stream must start at row 1, so deleting the oldest rows
+    /// is detected.
+    ///
+    /// ```
+    /// use std::convert::Infallible;
+    /// use tamperlog::{Chain, KeyRing, Verifier};
+    ///
+    /// let mut chain = Chain::new("orders", KeyRing::new());
+    /// for i in 0..3 {
+    ///     chain.record("order.created", "user", "create", serde_json::json!({ "i": i }))?;
+    /// }
+    /// let checkpoint = tamperlog::Anchor::for_record(&chain.records()[0]);
+    /// let tail = chain.records()[1..].iter().cloned().map(Ok::<_, Infallible>);
+    /// let v = Verifier::new("orders", KeyRing::new()).resume_from(checkpoint).verify(tail).unwrap();
+    /// assert!(v.is_ok());
+    /// # Ok::<(), tamperlog::Error>(())
+    /// ```
+    pub fn resume_from(mut self, checkpoint: Anchor) -> Self {
+        self.resume = Some(checkpoint);
+        self
+    }
+
+    /// The row id after which verification starts (0 for a full verify).
+    pub fn starts_after(&self) -> u64 {
+        self.resume.as_ref().map_or(0, |a| a.row_id)
+    }
+
     /// Begin an incremental verification.
     pub fn start(&self) -> VerifyState<'_> {
         VerifyState {
             v: self,
-            prev: None,
+            prev: self.resume.as_ref().map(|a| Prev {
+                row_id: a.row_id,
+                hash: a.event_hash.clone(),
+                epoch: a.key_epoch,
+            }),
             checked: 0,
             done: None,
         }
@@ -279,14 +315,13 @@ impl VerifyState<'_> {
                 }
             }
             None => {
-                // The first row seen. Row 1 must have no predecessor. A stream
-                // that starts later (a genesis point) is accepted as given:
-                // rows before it are out of scope.
-                if r.row_id == 1 && r.prev_hash.is_some() {
-                    return broken(BreakReason::GenesisHasPrev);
+                // No checkpoint: the stream must start at row 1, otherwise
+                // the oldest rows were removed.
+                if r.row_id != 1 {
+                    return broken(BreakReason::SeqGap { expected: 1 });
                 }
-                if r.row_id > 1 && r.prev_hash.is_none() {
-                    return broken(BreakReason::PrevHashMismatch);
+                if r.prev_hash.is_some() {
+                    return broken(BreakReason::GenesisHasPrev);
                 }
             }
         }
@@ -460,6 +495,72 @@ mod tests {
             v,
             Verdict::Broken {
                 row_id: 4,
+                reason: BreakReason::PrevHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn deleted_head_rows_are_broken() {
+        // Regression: a stream starting after row 1 used to be accepted.
+        let rows = chain(5, &[(1, ring1())]);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows[2..]);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::SeqGap { expected: 1 }
+            }
+        );
+        let mut renumbered = rows[1..].to_vec();
+        for (i, r) in renumbered.iter_mut().enumerate() {
+            r.row_id = i as u64 + 1;
+        }
+        let v = run(&Verifier::new(CHAIN, ring1()), &renumbered);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 1,
+                reason: BreakReason::GenesisHasPrev
+            }
+        );
+    }
+
+    #[test]
+    fn resume_from_checkpoint() {
+        let rows = chain(5, &[(1, ring1())]);
+        let cp = Anchor::for_record(&rows[1]);
+        let v = run(
+            &Verifier::new(CHAIN, ring1()).resume_from(cp.clone()),
+            &rows[2..],
+        );
+        assert_eq!(
+            v,
+            Verdict::Ok {
+                checked: 3,
+                last_hash: Some(rows[4].event_hash.clone())
+            }
+        );
+        // A gap after the checkpoint is still caught.
+        let v = run(
+            &Verifier::new(CHAIN, ring1()).resume_from(cp.clone()),
+            &rows[3..],
+        );
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 4,
+                reason: BreakReason::SeqGap { expected: 3 }
+            }
+        );
+        // A checkpoint that does not match the stream is caught.
+        let mut bad = cp;
+        bad.event_hash = "0".repeat(64);
+        let v = run(&Verifier::new(CHAIN, ring1()).resume_from(bad), &rows[2..]);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
                 reason: BreakReason::PrevHashMismatch
             }
         );
