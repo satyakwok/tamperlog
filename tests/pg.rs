@@ -204,10 +204,13 @@ async fn key_rotation_in_the_database() {
     let pool = old.pool().clone();
     let e1 = PgStore::new(pool.clone(), ring());
     e1.append(&event(&chain, 2)).await.unwrap();
-    let e2 = PgStore::new(pool, r2.clone());
+    let e2 = PgStore::new(pool, r2.clone()).with_min_epoch(0);
     let last = e2.append(&event(&chain, 3)).await.unwrap();
     assert_eq!(last.key_epoch, 2);
     assert!(e2.verify(&chain, vec![]).await.unwrap().is_ok());
+    // Without the legacy opt-in, the epoch-0 first row is rejected.
+    let strict = PgStore::new(e2.pool().clone(), r2);
+    assert!(!strict.verify(&chain, vec![]).await.unwrap().is_ok());
     let v = old.verify(&chain, vec![]).await.unwrap();
     assert_eq!(
         v,

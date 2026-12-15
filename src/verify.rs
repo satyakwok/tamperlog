@@ -37,7 +37,9 @@ pub enum Verdict {
         /// The anchor naming the missing row (the latest one, if several).
         anchor: Anchor,
     },
-    /// A row uses a key epoch the verifier has no key for.
+    /// A row uses a key epoch the verifier has no key for. Nothing can be said
+    /// about that row or anything after it: treat this as a failure. It can
+    /// mean the verifier lacks a newer key, or that a row's epoch was edited.
     KeyEpochUnknown {
         /// The row.
         row_id: u64,
@@ -152,12 +154,17 @@ pub struct Verifier {
 
 impl Verifier {
     /// Verify chain `chain_id` with `keys`.
+    ///
+    /// If `keys` holds any key, rows below epoch 1 are rejected by default, so
+    /// a chain rewritten as unkeyed epoch-0 rows does not verify. Call
+    /// [`min_epoch(0)`](Self::min_epoch) to accept legacy epoch-0 rows.
     pub fn new(chain_id: impl Into<String>, keys: KeyRing) -> Self {
+        let min_epoch = u32::from(keys.current_epoch() > 0);
         Verifier {
             chain_id: chain_id.into(),
             keys,
             anchors: BTreeMap::new(),
-            min_epoch: 0,
+            min_epoch,
             resume: None,
         }
     }
@@ -184,9 +191,9 @@ impl Verifier {
         Ok(self)
     }
 
-    /// Reject rows with an epoch below `epoch`. Use this once a chain has moved
-    /// to keyed epochs, so that an attacker cannot rewrite it as unkeyed
-    /// epoch-0 rows (a downgrade).
+    /// Reject rows with an epoch below `epoch` (see [`new`](Self::new) for
+    /// the default). Raise it after retiring old keys; lower it to 0 only for
+    /// chains with legacy epoch-0 rows.
     pub fn min_epoch(mut self, epoch: u32) -> Self {
         self.min_epoch = epoch;
         self
@@ -697,25 +704,41 @@ mod tests {
     }
 
     #[test]
+    fn keyed_verifier_rejects_unkeyed_rewrite_by_default() {
+        // Regression (review): an attacker without the key re-seals the whole
+        // chain as epoch 0. A keyed verifier must not accept it.
+        let forged = chain(5, &[]);
+        let v = run(&Verifier::new(CHAIN, ring1()), &forged);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 1,
+                reason: BreakReason::EpochBelowMinimum
+            }
+        );
+    }
+
+    #[test]
     fn key_rotation_verifies_across_epochs() {
         let r1 = ring1();
         let r2 = ring1().with_key(2, key(9)).unwrap();
         let rows = chain(6, &[(3, r1), (5, r2.clone())]);
         let epochs: Vec<u32> = rows.iter().map(|r| r.key_epoch).collect();
         assert_eq!(epochs, vec![0, 0, 1, 1, 2, 2]);
-        assert!(run(&Verifier::new(CHAIN, r2.clone()), &rows).is_ok());
+        // A chain with a legacy epoch-0 prefix needs an explicit min_epoch(0).
+        assert!(run(&Verifier::new(CHAIN, r2.clone()).min_epoch(0), &rows).is_ok());
         // Without the retired epoch-1 key, rows 3-4 cannot be checked.
         let only2 = KeyRing::new().with_key(2, key(9)).unwrap();
         assert_eq!(
-            run(&Verifier::new(CHAIN, only2), &rows),
+            run(&Verifier::new(CHAIN, only2).min_epoch(0), &rows),
             Verdict::KeyEpochUnknown {
                 row_id: 3,
                 epoch: 1
             }
         );
-        // After rotation, requiring keyed rows rejects the legacy prefix.
+        // By default a keyed verifier rejects the unkeyed prefix.
         assert_eq!(
-            run(&Verifier::new(CHAIN, r2).min_epoch(1), &rows),
+            run(&Verifier::new(CHAIN, r2), &rows),
             Verdict::Broken {
                 row_id: 1,
                 reason: BreakReason::EpochBelowMinimum
