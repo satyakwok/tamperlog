@@ -5,32 +5,29 @@
 #![allow(missing_docs)] // criterion_group! generates undocumented items
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tamperlog::pg::PgStore;
-use tamperlog::{Chain, Event, KeyRing, Verifier};
+use tamperlog::{Action, Actor, Chain, ChainId, Event, EventType, KeyRing, PgStore, Verifier};
 
 fn keyed() -> KeyRing {
     KeyRing::new().with_key(1, vec![7; 32]).unwrap()
 }
 
-fn unique(name: &str) -> String {
+fn unique(name: &str) -> ChainId {
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("bench-{name}-{n}")
+    ChainId::new(format!("bench-{name}-{n}")).unwrap()
 }
 
-fn event(chain: &str, i: u64) -> Event {
-    Event::now(
-        chain,
-        "invoice.paid",
-        "user",
-        "pay",
-        serde_json::json!({ "invoice": i, "amount": 990 }),
-    )
+fn event(chain: &ChainId, i: u64) -> Event {
+    Event::builder(chain.clone(), EventType::new("invoice.paid").unwrap())
+        .actor(Actor::new("user").unwrap())
+        .action(Action::new("pay").unwrap())
+        .payload(serde_json::json!({ "invoice": i, "amount": 990 }))
+        .build()
+        .unwrap()
 }
 
 fn bench_pg(c: &mut Criterion) {
@@ -40,12 +37,12 @@ fn bench_pg(c: &mut Criterion) {
     };
     let rt = tokio::runtime::Runtime::new().unwrap();
     let store = rt.block_on(async {
-        let pool = PgPoolOptions::new()
+        let s = PgStore::builder(url.as_str())
+            .keys(keyed())
             .max_connections(16)
-            .connect(&url)
+            .connect()
             .await
             .unwrap();
-        let s = PgStore::new(pool, keyed());
         s.migrate().await.unwrap();
         Arc::new(s)
     });
@@ -111,6 +108,7 @@ fn bench_pg(c: &mut Criterion) {
         mem.append(&event(&chain, i)).unwrap();
     }
     rt.block_on(async {
+        let pool = sqlx::PgPool::connect(&url).await.unwrap();
         for batch in mem.records().chunks(10_000) {
             let col = |f: fn(&tamperlog::Record) -> String| batch.iter().map(f).collect::<Vec<_>>();
             sqlx::query(
@@ -119,32 +117,30 @@ fn bench_pg(c: &mut Criterion) {
                  SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], \
                  $7::text[], $8::text[], $9::text[], $10::text[], $11::int[])",
             )
-            .bind(col(|r| r.chain_id.clone()))
-            .bind(batch.iter().map(|r| r.row_id as i64).collect::<Vec<_>>())
-            .bind(col(|r| r.event_time.clone()))
-            .bind(col(|r| r.event_type.clone()))
-            .bind(col(|r| r.actor_type.clone()))
-            .bind(col(|r| r.action.clone()))
-            .bind(col(|r| r.payload_canonical.clone()))
-            .bind(col(|r| r.payload_hash.clone()))
-            .bind(batch.iter().map(|r| r.prev_hash.clone()).collect::<Vec<_>>())
-            .bind(col(|r| r.event_hash.clone()))
-            .bind(batch.iter().map(|r| r.key_epoch as i32).collect::<Vec<_>>())
-            .execute(store.pool())
+            .bind(col(|r| r.chain_id().to_string()))
+            .bind(batch.iter().map(|r| r.row_id() as i64).collect::<Vec<_>>())
+            .bind(col(|r| r.event_time().to_string()))
+            .bind(col(|r| r.event_type().to_string()))
+            .bind(col(|r| r.actor().to_string()))
+            .bind(col(|r| r.action().to_string()))
+            .bind(col(|r| r.payload_json().to_string()))
+            .bind(col(|r| r.payload_hash().to_string()))
+            .bind(batch.iter().map(|r| r.prev_hash().map(str::to_string)).collect::<Vec<_>>())
+            .bind(col(|r| r.event_hash().to_string()))
+            .bind(batch.iter().map(|r| r.key_epoch() as i32).collect::<Vec<_>>())
+            .execute(&pool)
             .await
             .unwrap();
         }
     });
     drop(mem);
-    let verifier = Verifier::new(chain.clone(), keyed()).min_epoch(1);
+    let verifier = Verifier::new(chain.clone(), keyed());
     let mut g = c.benchmark_group("pg_verify");
     g.sample_size(10);
     g.throughput(Throughput::Elements(N));
     g.bench_function("100k_rows_page_1000", |b| {
         b.iter(|| {
-            let v = rt
-                .block_on(store.verify_with(&chain, &verifier, 1_000))
-                .unwrap();
+            let v = rt.block_on(store.verify_with(&verifier)).unwrap();
             assert!(v.is_ok(), "{v}");
         })
     });

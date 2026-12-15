@@ -1,26 +1,30 @@
-//! Canonical decode: any JSON value either encodes or is rejected; encoding is
-//! stable (canonical(parse(canonical(x))) == canonical(x)) and never panics.
+//! Canonical encoding: any JSON payload either seals or is rejected, never
+//! panics, and sealing is stable: re-sealing the canonical output gives the
+//! same canonical text and payload hash.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use tamperlog::canonical::{canonical_payload, to_canonical};
+use tamperlog::{Action, Actor, ChainId, Event, EventTime, EventType, KeyRing, Record};
+
+fn seal(payload: serde_json::Value) -> Option<Record> {
+    let e = Event::builder(ChainId::new("f").unwrap(), EventType::new("f.z").unwrap())
+        .actor(Actor::new("a").unwrap())
+        .action(Action::new("b").unwrap())
+        .time(EventTime::new("2026-01-01T00:00:00.000Z").unwrap())
+        .payload(payload)
+        .build()
+        .ok()?;
+    Record::seal(&e, None, &KeyRing::new()).ok()
+}
 
 fuzz_target!(|data: &[u8]| {
-    if rejected_by_line_limits(data) {
-        return;
-    }
+    // serde_json stops at 128 levels of nesting, so deep input cannot
+    // overflow the stack here.
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(data) else { return };
-    let Ok(c) = canonical_payload(&v) else { return };
-    let back: serde_json::Value = serde_json::from_str(&c).expect("canonical output is JSON");
-    let again = to_canonical(&back).expect("canonical output re-encodes");
-    assert_eq!(c, again, "canonical encoding is not stable");
+    let Some(first) = seal(v) else { return };
+    let back: serde_json::Value =
+        serde_json::from_str(first.payload_json()).expect("canonical output is JSON");
+    let again = seal(back).expect("canonical output re-seals");
+    assert_eq!(first.payload_json(), again.payload_json(), "canonical encoding is not stable");
+    assert_eq!(first.payload_hash(), again.payload_hash());
 });
-
-/// Same pre-parse limits the crate applies to JSONL lines, so deep nesting is
-/// rejected before serde_json recurses.
-fn rejected_by_line_limits(data: &[u8]) -> bool {
-    tamperlog::jsonl::JsonlReader::<_, serde_json::Value>::new(data)
-        .next()
-        .is_some_and(|r| r.is_err())
-        || data.contains(&b'\n')
-}

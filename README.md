@@ -9,7 +9,7 @@ A tamper-evident audit log for Postgres, honest about what it cannot detect.
 - **Keyed.** HMAC-SHA256 with per-row key epochs, so keys rotate without rewriting history. A keyed verifier rejects unkeyed (epoch 0) rows unless you opt in for legacy chains.
 - **Anchored.** Tip anchors name a committed row and live outside the database, so deleting the newest rows is caught.
 - **Streaming verify.** Memory stays constant in the chain length, over any iterator or paginated query, with a precise `Verdict`.
-- **Offline CLI.** `tamperlog verify` checks a JSONL export with no database.
+- **Offline CLI.** `tamperlog verify` checks an export with no database; stable exit codes and `--json` output.
 
 ```text
 $ # change "amount" from 990 to 99 in row 3 of the export
@@ -27,37 +27,43 @@ tamperlog makes every edit, deletion or reordering of stored rows detectable, an
 
 ## Install
 
-`cargo add tamperlog`, plus optional features:
-
-- `postgres`: migration, locked `append` that cannot fork, `append_batch`, paginated verify, JSONL export, `anchor()`.
-- `anchorer`: time-bounded, circuit-broken anchor sinks and a health report (included by `postgres`).
+`cargo add tamperlog`, plus the optional `postgres` feature: migration, locked `append` that cannot fork, `append_batch`, paginated verify, export, time-bounded and circuit-broken anchor sinks, health report.
 
 ## Quickstart
 
 ```rust
-use tamperlog::{Chain, KeyRing};
+use tamperlog::{Action, Actor, Chain, ChainId, EventType, KeyRing};
 
 let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
-let mut chain = Chain::new("billing", keys);
-chain.record("invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }))?;
-chain.record("invoice.refunded", "admin", "refund", serde_json::json!({ "invoice": 42 }))?;
-println!("{}", chain.verify()); // OK: 2 rows, last hash 9c1f...
+let mut chain = Chain::new(ChainId::new("billing")?, keys);
+let paid = chain.event(EventType::new("invoice.paid")?)
+    .actor(Actor::new("user")?)
+    .action(Action::new("pay")?)
+    .payload(serde_json::json!({ "invoice": 42 }))
+    .build()?;
+chain.append(&paid)?;
+println!("{}", chain.verify()); // OK: 1 row, last hash 9c1f...
 ```
 
 ## Postgres
 
 ```rust
-use std::sync::Arc;
-use tamperlog::{anchor::read_anchors, pg::*, *};
+use tamperlog::{Action, Actor, Anchor, ChainId, Event, EventType, FileSink, KeyRing, PgStore};
 
-let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
-let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
-let store = PgStore::new(pool, keys).with_sinks(vec![Arc::new(FileSink::new("anchors.jsonl"))]);
+let store = PgStore::builder(std::env::var("DATABASE_URL")?)
+    .keys(KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?) // "1:<64 hex chars>"
+    .sink(FileSink::new("anchors.jsonl"))
+    .connect().await?;
 store.migrate().await?;
-let event = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }));
-store.append(&event).await?;
-store.anchor("billing").await?; // writes the tip to every sink
-println!("{}", store.verify("billing", read_anchors("anchors.jsonl")?).await?);
+let billing = ChainId::new("billing")?;
+let paid = Event::builder(billing.clone(), EventType::new("invoice.paid")?)
+    .actor(Actor::new("user")?)
+    .action(Action::new("pay")?)
+    .payload(serde_json::json!({ "invoice": 42 }))
+    .build()?;
+store.append(&paid).await?;
+store.anchor(&billing).await?; // writes the tip to every sink
+println!("{}", store.verify(&billing, Anchor::read_file("anchors.jsonl")?).await?);
 ```
 
 ## What it does not detect
@@ -73,9 +79,12 @@ println!("{}", store.verify("billing", read_anchors("anchors.jsonl")?).await?);
 ## CLI
 
 ```sh
-AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
-# exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error
+AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --json
+# {"result":"ok","exit_code":0,"chain_id":"billing","checked":2,"last_hash":"9c1f..."}
 ```
+
+Exit codes are stable: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error.
+`--json` output is stable; the text output is for humans and may change.
 
 ## Performance
 
@@ -97,6 +106,10 @@ Single appends are bound by commit latency; use `append_batch` for bulk writes.
 - `#![forbid(unsafe_code)]` everywhere; cryptography comes from RustCrypto (`sha2`, `hmac`), nothing is hand-rolled.
 - SHA-256 / HMAC-SHA256: NIST-approved, verifiable in SQL with Postgres `sha256()` (HMAC via pgcrypto `hmac()`).
 - Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
+
+## Stability
+
+The hash format, export and anchor file formats, CLI exit codes and `--json` output are covered by semver; see [STABILITY.md](STABILITY.md).
 
 ## License
 

@@ -16,12 +16,21 @@ the project uses Semantic Versioning.
   that blocks downgrades to unkeyed rows.
 - Tip anchors that name one committed row, the `AnchorSink` trait and an
   append-only, fsynced `FileSink`.
-- Feature `anchorer`: per-sink time budget and circuit breaker, health report.
-- Feature `postgres`: migration, per-chain advisory-lock append with bounded
-  retry, paginated verification, JSONL export, `anchor()`.
-- Bounded JSONL reader and the offline `tamperlog verify` command.
-- In-memory `Chain` API; `PgStore::record`, `append_batch`, `with_sinks`,
-  `with_min_epoch`.
+- Feature `postgres`: `PgStore::connect` and `PgStore::builder`, migration,
+  per-chain advisory-lock append with bounded retry, `append_batch`,
+  paginated verification, export, `anchor()` with a per-sink time budget and
+  circuit breaker, health report.
+- Versioned file formats with header lines (`tamperlog.export`,
+  `tamperlog.anchors`, version 1); unknown versions are rejected.
+- `ExportReader` and the offline `tamperlog verify` command, with stable exit
+  codes and `--json` output.
+- A small, flat public API: validated `ChainId`, `EventType`, `Actor`,
+  `Action`, `EventTime`; `Event::builder`; `Record` with getters; `Error`
+  with `ErrorKind`, wrapping database and I/O errors; no third-party types.
+- In-memory `Chain` API.
+- Frozen hash format v1 test vectors, cross-checked with an independent
+  implementation.
+- `STABILITY.md` and a public API snapshot checked in CI.
 - `Verifier::resume_from` to verify after a trusted checkpoint.
 - Key material is zeroized on drop.
 - Fuzz targets (JSONL, canonical encoding, verify), property tests and

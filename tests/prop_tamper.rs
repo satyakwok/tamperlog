@@ -1,33 +1,59 @@
 //! Property tests: a random keyed chain verifies, and any single tampering
-//! (edit, delete, reorder, truncate, wrong key) never verifies as Ok.
+//! of its export (edit, delete, reorder, truncate, wrong key) never verifies
+//! as Ok.
 
 use proptest::prelude::*;
-use std::convert::Infallible;
-use tamperlog::{Anchor, Chain, KeyRing, Record, Verdict, Verifier};
+use serde_json::Value;
+use tamperlog::{
+    Action, Actor, Anchor, Chain, ChainId, EventType, ExportReader, KeyRing, Verdict, Verifier,
+};
 
 const CHAIN: &str = "prop";
 
-fn build(key: &[u8], payloads: &[(i64, String)]) -> Vec<Record> {
-    let mut c = Chain::new(CHAIN, KeyRing::new().with_key(1, key.to_vec()).unwrap());
-    for (n, s) in payloads {
-        c.record(
-            "item.changed",
-            "user",
-            "update",
-            serde_json::json!({ "n": n, "s": s }),
-        )
-        .unwrap();
-    }
-    c.records().to_vec()
+fn ring(key: &[u8]) -> KeyRing {
+    KeyRing::new().with_key(1, key.to_vec()).unwrap()
 }
 
-fn verify(key: &[u8], rows: &[Record], anchor: &Anchor) -> Verdict {
-    Verifier::new(CHAIN, KeyRing::new().with_key(1, key.to_vec()).unwrap())
-        .min_epoch(1)
-        .with_anchors([anchor.clone()])
-        .unwrap()
-        .verify(rows.iter().cloned().map(Ok::<_, Infallible>))
-        .unwrap()
+/// Build a chain and return its export: the header line and one JSON value
+/// per record.
+fn build(key: &[u8], payloads: &[(i64, String)]) -> (Chain, String, Vec<Value>) {
+    let mut c = Chain::new(ChainId::new(CHAIN).unwrap(), ring(key));
+    for (n, s) in payloads {
+        let e = c
+            .event(EventType::new("item.changed").unwrap())
+            .actor(Actor::new("user").unwrap())
+            .action(Action::new("update").unwrap())
+            .payload(serde_json::json!({ "n": n, "s": s }))
+            .build()
+            .unwrap();
+        c.append(&e).unwrap();
+    }
+    let mut buf = Vec::new();
+    c.export_jsonl(&mut buf).unwrap();
+    let text = String::from_utf8(buf).unwrap();
+    let mut lines = text.lines();
+    let header = lines.next().unwrap().to_string();
+    let rows = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+    (c, header, rows)
+}
+
+/// Verify an export. A row the reader rejects outright is an `Err`, which
+/// also counts as "not Ok".
+fn verify(
+    key: &[u8],
+    header: &str,
+    rows: &[Value],
+    anchor: &Anchor,
+) -> Result<Verdict, tamperlog::Error> {
+    let mut file = format!("{header}\n");
+    for r in rows {
+        file.push_str(&r.to_string());
+        file.push('\n');
+    }
+    let reader = ExportReader::new(file.as_bytes())?;
+    Verifier::new(ChainId::new(CHAIN).unwrap(), ring(key))
+        .with_anchors([anchor.clone()])?
+        .try_verify(reader)
 }
 
 #[derive(Debug, Clone)]
@@ -53,27 +79,34 @@ fn tamper() -> impl Strategy<Value = Tamper> {
     ]
 }
 
-/// Change one field of `r` to a different value.
-fn edit(r: &mut Record, field: u8, salt: &str) {
-    let flip = |h: &mut String| {
+/// Change one field of an exported record to a different value.
+fn edit(r: &mut Value, field: u8, salt: &str) {
+    let flip = |v: &mut Value| {
+        let mut h = v.as_str().unwrap().to_string();
         let c = if h.starts_with('0') { "1" } else { "0" };
         h.replace_range(0..1, c);
+        *v = Value::String(h);
     };
+    let append = |v: &mut Value| *v = Value::String(format!("{}{salt}", v.as_str().unwrap()));
+    let bump = |v: &mut Value| *v = Value::from(v.as_u64().unwrap() + 1);
     match field {
-        0 => r.payload_canonical.push_str(salt),
-        1 => r.event_type.push_str(salt),
-        2 => r.actor_type.push_str(salt),
-        3 => r.action.push_str(salt),
-        4 => r.event_time = "2001-01-01T00:00:00.000Z".into(),
-        5 => r.chain_id.push_str(salt),
-        6 => flip(&mut r.event_hash),
-        7 => flip(&mut r.payload_hash),
-        8 => match r.prev_hash.as_mut() {
-            Some(h) => flip(h),
-            None => r.prev_hash = Some("0".repeat(64)),
-        },
-        9 => r.row_id += 1,
-        _ => r.key_epoch += 1,
+        0 => append(&mut r["payload_canonical"]),
+        1 => append(&mut r["event_type"]),
+        2 => append(&mut r["actor_type"]),
+        3 => append(&mut r["action"]),
+        4 => r["event_time"] = "2001-01-01T00:00:00.000Z".into(),
+        5 => append(&mut r["chain_id"]),
+        6 => flip(&mut r["event_hash"]),
+        7 => flip(&mut r["payload_hash"]),
+        8 => {
+            if r["prev_hash"].is_null() {
+                r["prev_hash"] = "0".repeat(64).into();
+            } else {
+                flip(&mut r["prev_hash"]);
+            }
+        }
+        9 => bump(&mut r["row_id"]),
+        _ => bump(&mut r["key_epoch"]),
     }
 }
 
@@ -85,9 +118,9 @@ proptest! {
         key in prop::collection::vec(any::<u8>(), 32..48),
         payloads in prop::collection::vec((any::<i32>().prop_map(i64::from), "\\PC{0,12}"), 1..25),
     ) {
-        let rows = build(&key, &payloads);
-        let anchor = Anchor::for_record(rows.last().unwrap());
-        let ok = matches!(verify(&key, &rows, &anchor), Verdict::Ok { checked, .. } if checked as usize == rows.len());
+        let (chain, header, rows) = build(&key, &payloads);
+        let anchor = chain.anchor().unwrap();
+        let ok = matches!(verify(&key, &header, &rows, &anchor), Ok(Verdict::Ok { checked, .. }) if checked as usize == rows.len());
         prop_assert!(ok);
     }
 
@@ -97,9 +130,9 @@ proptest! {
         payloads in prop::collection::vec((any::<i32>().prop_map(i64::from), "\\PC{0,12}"), 2..25),
         t in tamper(),
     ) {
-        let mut rows = build(&key, &payloads);
+        let (chain, header, mut rows) = build(&key, &payloads);
         let n = rows.len();
-        let anchor = Anchor::for_record(&rows[n - 1]);
+        let anchor = chain.anchor().unwrap();
         let mut verify_key = key.clone();
         match &t {
             Tamper::EditField { row, field, salt } => {
@@ -118,7 +151,7 @@ proptest! {
                 verify_key[0] ^= byte | 1;
             }
         }
-        let v = verify(&verify_key, &rows, &anchor);
-        prop_assert!(!v.is_ok(), "{:?} verified as {}", t, v);
+        let v = verify(&verify_key, &header, &rows, &anchor);
+        prop_assert!(!matches!(&v, Ok(v) if v.is_ok()), "{:?} verified as {:?}", t, v);
     }
 }

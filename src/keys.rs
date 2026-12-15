@@ -29,7 +29,7 @@ use zeroize::Zeroizing;
 type HmacSha256 = Hmac<Sha256>;
 
 /// Minimum key length accepted for an HMAC epoch, in bytes.
-pub const MIN_KEY_BYTES: usize = 32;
+pub(crate) const MIN_KEY_BYTES: usize = 32;
 
 /// The set of HMAC keys, one per epoch (epoch 0 needs no key).
 ///
@@ -68,18 +68,16 @@ impl KeyRing {
     pub fn insert(&mut self, epoch: u32, key: Vec<u8>) -> Result<(), Error> {
         let key = Zeroizing::new(key);
         if epoch > i32::MAX as u32 {
-            return Err(Error::Key(format!(
+            return Err(Error::key(format!(
                 "epoch {epoch} is too large (max {})",
                 i32::MAX
             )));
         }
         if epoch == 0 {
-            return Err(Error::Key(
-                "epoch 0 is unkeyed; keyed epochs start at 1".into(),
-            ));
+            return Err(Error::key("epoch 0 is unkeyed; keyed epochs start at 1"));
         }
         if key.len() < MIN_KEY_BYTES {
-            return Err(Error::Key(format!(
+            return Err(Error::key(format!(
                 "key for epoch {epoch} is {} bytes, minimum is {MIN_KEY_BYTES}",
                 key.len()
             )));
@@ -100,14 +98,14 @@ impl KeyRing {
         for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
             let (epoch, hexkey) = part
                 .split_once(':')
-                .ok_or_else(|| Error::Key("expected <epoch>:<hex key>".into()))?;
+                .ok_or_else(|| Error::key("expected <epoch>:<hex key>"))?;
             let epoch: u32 = epoch
                 .trim()
                 .parse()
-                .map_err(|_| Error::Key("epoch is not a number".into()))?;
+                .map_err(|_| Error::key("epoch is not a number"))?;
             let key = Zeroizing::new(
                 hex::decode(hexkey.trim())
-                    .map_err(|_| Error::Key(format!("key for epoch {epoch} is not valid hex")))?,
+                    .map_err(|_| Error::key(format!("key for epoch {epoch} is not valid hex")))?,
             );
             ring.insert(epoch, key.to_vec())?;
         }
@@ -119,14 +117,9 @@ impl KeyRing {
         self.keys.keys().next_back().copied().unwrap_or(0)
     }
 
-    /// Whether this ring can compute hashes for `epoch`.
-    pub fn knows(&self, epoch: u32) -> bool {
-        epoch == 0 || self.keys.contains_key(&epoch)
-    }
-
     /// Compute the event hash for `input` under `epoch`.
     /// Returns `None` if the epoch is keyed and the key is unknown.
-    pub fn event_hash(&self, epoch: u32, input: &str) -> Option<String> {
+    pub(crate) fn event_hash(&self, epoch: u32, input: &str) -> Option<String> {
         if epoch == 0 {
             return Some(crate::canonical::sha256_hex(input.as_bytes()));
         }
@@ -139,7 +132,7 @@ impl KeyRing {
 }
 
 /// Build the v1 event hash input string.
-pub fn hash_input(
+pub(crate) fn hash_input(
     prev_hash: Option<&str>,
     payload_hash: &str,
     event_type: &str,
@@ -178,7 +171,11 @@ mod tests {
         let k2 = "22".repeat(32);
         let ring = KeyRing::parse(&format!("1:{k1}, 2:{k2}")).unwrap();
         assert_eq!(ring.current_epoch(), 2);
-        assert!(ring.knows(0) && ring.knows(1) && !ring.knows(3));
+        assert!(
+            ring.event_hash(0, "x").is_some()
+                && ring.event_hash(1, "x").is_some()
+                && ring.event_hash(3, "x").is_none()
+        );
         assert_eq!(KeyRing::new().current_epoch(), 0);
     }
 

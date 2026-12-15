@@ -1,53 +1,61 @@
 //! `tamperlog verify`: verify an exported chain offline, without a database.
 //!
-//! Exit codes: 0 intact, 1 tampering evidence (broken or truncated),
-//! 2 a key epoch is unknown, 3 usage or input error.
+//! Exit codes (stable, see STABILITY.md): 0 intact, 1 tampering evidence,
+//! 2 a key epoch is unknown, 3 usage or input error. `--json` output is
+//! stable; the text output is for humans and may change.
 
 #![forbid(unsafe_code)]
 
-use std::fs::File;
-use std::io::BufReader;
+use serde_json::{Value, json};
 use std::process::ExitCode;
-use tamperlog::anchor::read_anchors;
-use tamperlog::jsonl::JsonlReader;
-use tamperlog::{KeyRing, Record, Verdict, Verifier};
+use tamperlog::{Anchor, ExportReader, KeyRing, Verdict, Verifier};
 
-const USAGE: &str = "usage: tamperlog verify --input <chain.jsonl> [--anchors <anchors.jsonl>] \
-[--key-env <VAR>] [--chain <id>] [--min-epoch <n>]
+const USAGE: &str = "usage: tamperlog verify --input <export.jsonl> [--anchors <anchors.jsonl>] \
+[--key-env <VAR>] [--chain <id>] [--min-epoch <n>] [--json]
 
-  --input      exported chain, one record per line, in row order
+  --input      chain export (tamperlog.export version 1)
   --anchors    anchors file written by a FileSink (strongly recommended:
                without it, deleted rows at the end of the chain go unnoticed)
   --key-env    environment variable holding keys as \"1:<hex>,2:<hex>\"
-  --chain      chain id to verify (default: the chain of the first record)
+  --chain      expected chain id; fails if the export is for another chain
   --min-epoch  reject rows with a lower key epoch; default 1 when keys are
-               given (unkeyed rewrites fail), use 0 for legacy epoch-0 rows";
+               given (unkeyed rewrites fail), use 0 for legacy epoch-0 rows
+  --json       print one JSON object (stable) instead of text (not stable)
 
+exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error";
+
+const EXIT_OK: u8 = 0;
+const EXIT_EVIDENCE: u8 = 1;
+const EXIT_UNKNOWN_EPOCH: u8 = 2;
+const EXIT_INPUT: u8 = 3;
+
+#[derive(Default)]
 struct Args {
     input: String,
     anchors: Option<String>,
     key_env: Option<String>,
     chain: Option<String>,
     min_epoch: Option<u32>,
+    json: bool,
 }
 
-fn parse_args() -> Result<Args, String> {
-    let mut it = std::env::args().skip(1);
+fn parse_args(raw: Vec<String>) -> Result<Args, String> {
+    let mut it = raw.into_iter();
     match it.next().as_deref() {
         Some("verify") => {}
         Some("-h" | "--help") | None => return Err(String::new()),
         Some(other) => return Err(format!("unknown command {other:?}")),
     }
-    let mut a = Args {
-        input: String::new(),
-        anchors: None,
-        key_env: None,
-        chain: None,
-        min_epoch: None,
-    };
+    let mut a = Args::default();
     while let Some(flag) = it.next() {
-        if flag == "-h" || flag == "--help" {
-            return Err(String::new());
+        match flag.as_str() {
+            "-h" | "--help" => return Err(String::new()),
+            "--json" => {
+                a.json = true;
+                continue;
+            }
+            "--input" | "--anchors" | "--key-env" | "--chain" | "--min-epoch" => {}
+            other => return Err(format!("unknown flag {other:?}")),
         }
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
@@ -58,7 +66,7 @@ fn parse_args() -> Result<Args, String> {
             "--min-epoch" => {
                 a.min_epoch = Some(value.parse().map_err(|_| "--min-epoch must be a number")?);
             }
-            other => return Err(format!("unknown flag {other:?}")),
+            _ => unreachable!("flag checked above"),
         }
     }
     if a.input.is_empty() {
@@ -67,89 +75,180 @@ fn parse_args() -> Result<Args, String> {
     Ok(a)
 }
 
-/// Why verification could not produce an `Ok`.
-enum Fail {
-    /// Bad arguments or unreadable input (exit 3).
-    Input(String),
-    /// The inputs themselves show tampering (exit 1).
-    Evidence(String),
+/// The outcome of one run: what to print and how to exit.
+struct Outcome {
+    exit: u8,
+    result: &'static str,
+    chain_id: Option<String>,
+    text: String,
+    fields: Value,
 }
 
-fn run(a: Args) -> Result<Verdict, Fail> {
+impl Outcome {
+    fn input(chain_id: Option<String>, msg: String) -> Self {
+        Outcome {
+            exit: EXIT_INPUT,
+            result: "error",
+            chain_id,
+            text: format!("error: {msg}"),
+            fields: json!({ "message": msg }),
+        }
+    }
+
+    fn evidence(chain_id: Option<String>, reason: &str, msg: String) -> Self {
+        Outcome {
+            exit: EXIT_EVIDENCE,
+            result: "broken",
+            chain_id,
+            text: format!("BROKEN: {msg}"),
+            fields: json!({ "reason": reason, "message": msg }),
+        }
+    }
+
+    fn verdict(chain_id: String, v: &Verdict) -> Self {
+        let (exit, result, fields) = match v {
+            Verdict::Ok {
+                checked, last_hash, ..
+            } => (
+                EXIT_OK,
+                "ok",
+                json!({ "checked": checked, "last_hash": last_hash }),
+            ),
+            Verdict::Broken { row_id, reason, .. } => (
+                EXIT_EVIDENCE,
+                "broken",
+                json!({ "row_id": row_id, "reason": reason.code(), "message": reason.to_string() }),
+            ),
+            Verdict::TruncatedSinceAnchor { anchor, .. } => (
+                EXIT_EVIDENCE,
+                "truncated",
+                json!({ "row_id": anchor.row_id(), "event_hash": anchor.event_hash() }),
+            ),
+            Verdict::KeyEpochUnknown { row_id, epoch, .. } => (
+                EXIT_UNKNOWN_EPOCH,
+                "key_epoch_unknown",
+                json!({ "row_id": row_id, "epoch": epoch }),
+            ),
+            // A verdict this build does not know: not intact.
+            _ => (EXIT_EVIDENCE, "broken", json!({ "reason": "unknown" })),
+        };
+        Outcome {
+            exit,
+            result,
+            chain_id: Some(chain_id),
+            text: v.to_string(),
+            fields,
+        }
+    }
+
+    fn print(&self, as_json: bool) {
+        if as_json {
+            let mut obj = json!({
+                "result": self.result,
+                "exit_code": self.exit,
+                "chain_id": self.chain_id,
+            });
+            if let (Value::Object(o), Value::Object(f)) = (&mut obj, &self.fields) {
+                o.extend(f.clone());
+            }
+            println!("{obj}");
+        } else if self.exit == EXIT_INPUT {
+            eprintln!("{}", self.text);
+        } else {
+            println!("{}", self.text);
+        }
+    }
+}
+
+fn run(a: &Args) -> Outcome {
     let keys = match &a.key_env {
         Some(var) => {
-            let spec = std::env::var(var)
-                .map(zeroize::Zeroizing::new)
-                .map_err(|_| Fail::Input(format!("environment variable {var} is not set")))?;
-            KeyRing::parse(&spec).map_err(|e| Fail::Input(e.to_string()))?
+            let Ok(spec) = std::env::var(var).map(zeroize::Zeroizing::new) else {
+                return Outcome::input(None, format!("environment variable {var} is not set"));
+            };
+            match KeyRing::parse(&spec) {
+                Ok(k) => k,
+                Err(e) => return Outcome::input(None, e.to_string()),
+            }
         }
         None => KeyRing::new(),
     };
     let anchors = match &a.anchors {
-        Some(p) => read_anchors(p).map_err(|e| Fail::Input(format!("{p}: {e}")))?,
+        Some(p) => match Anchor::read_file(p) {
+            Ok(x) => x,
+            Err(e) => return Outcome::input(None, format!("{p}: {e}")),
+        },
         None => {
-            eprintln!(
-                "warning: no --anchors given; deletion of the newest rows cannot be detected"
-            );
+            if !a.json {
+                eprintln!(
+                    "warning: no --anchors given; deletion of the newest rows cannot be detected"
+                );
+            }
             Vec::new()
         }
     };
     // Open the input once, so pipes such as /dev/stdin work.
-    let f = File::open(&a.input).map_err(|e| Fail::Input(format!("{}: {e}", a.input)))?;
-    let mut rows = JsonlReader::<_, Record>::new(BufReader::new(f)).peekable();
-    let chain = match (&a.chain, rows.peek()) {
-        (Some(c), _) => c.clone(),
-        (None, Some(Ok(r))) => r.chain_id.clone(),
-        (None, _) => anchors
-            .first()
-            .map(|x| x.chain_id.clone())
-            .unwrap_or_default(),
+    let rows = match ExportReader::open(&a.input) {
+        Ok(r) => r,
+        Err(e) => return Outcome::input(None, format!("{}: {e}", a.input)),
     };
-    if !anchors.is_empty() && !anchors.iter().any(|x| x.chain_id == chain) {
-        return Err(Fail::Evidence(format!(
-            "none of the {} anchors names chain {chain:?}; the input may be a different chain",
-            anchors.len()
-        )));
+    let chain_id = rows.chain_id().clone();
+    let chain = chain_id.as_str().to_string();
+    let some_chain = || Some(chain.clone());
+    if let Some(expected) = &a.chain {
+        if *expected != chain {
+            return Outcome::evidence(
+                some_chain(),
+                "chain_id_mismatch",
+                format!("the export is for chain {chain:?}, not {expected:?}"),
+            );
+        }
     }
-    let mut verifier = Verifier::new(chain, keys)
-        .with_anchors(anchors)
-        .map_err(|e| Fail::Evidence(format!("anchors file: {e}")))?;
+    if !anchors.is_empty() && !anchors.iter().any(|x| x.chain_id() == chain) {
+        return Outcome::evidence(
+            some_chain(),
+            "no_anchor_for_chain",
+            format!(
+                "none of the {} anchors names chain {chain:?}; the input may be a different chain",
+                anchors.len()
+            ),
+        );
+    }
+    let mut verifier = match Verifier::new(chain_id, keys).with_anchors(anchors) {
+        Ok(v) => v,
+        Err(e) => {
+            return Outcome::evidence(
+                some_chain(),
+                "conflicting_anchors",
+                format!("anchors file: {e}"),
+            );
+        }
+    };
     if let Some(m) = a.min_epoch {
         verifier = verifier.min_epoch(m);
     }
-    verifier
-        .verify(rows)
-        .map_err(|e| Fail::Input(format!("{}: {e}", a.input)))
+    match verifier.try_verify(rows) {
+        Ok(v) => Outcome::verdict(chain, &v),
+        Err(e) => Outcome::input(some_chain(), format!("{}: {e}", a.input)),
+    }
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
-        Ok(a) => a,
-        Err(msg) => {
-            if !msg.is_empty() {
-                eprintln!("error: {msg}");
-            }
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let as_json = raw.iter().any(|a| a == "--json");
+    let outcome = match parse_args(raw) {
+        Ok(a) => run(&a),
+        Err(msg) if msg.is_empty() => {
             eprintln!("{USAGE}");
-            return ExitCode::from(3);
+            return ExitCode::from(EXIT_INPUT);
+        }
+        Err(msg) => {
+            if !as_json {
+                eprintln!("{USAGE}");
+            }
+            Outcome::input(None, msg)
         }
     };
-    match run(args) {
-        Ok(v) => {
-            println!("{v}");
-            match v {
-                Verdict::Ok { .. } => ExitCode::SUCCESS,
-                Verdict::KeyEpochUnknown { .. } => ExitCode::from(2),
-                // Broken, truncated, or a verdict this build does not know: not intact.
-                _ => ExitCode::from(1),
-            }
-        }
-        Err(Fail::Evidence(e)) => {
-            println!("BROKEN: {e}");
-            ExitCode::from(1)
-        }
-        Err(Fail::Input(e)) => {
-            eprintln!("error: {e}");
-            ExitCode::from(3)
-        }
-    }
+    outcome.print(as_json);
+    ExitCode::from(outcome.exit)
 }

@@ -1,15 +1,16 @@
-//! Time-bounded, circuit-broken anchoring (feature `anchorer`).
+//! Time-bounded, circuit-broken anchoring (feature `postgres`).
 //!
 //! Anchoring must never block the audit log itself. Every sink write runs on a
 //! blocking thread under a deadline (`reliakit-timeout`), and each sink has its
 //! own circuit breaker (`reliakit-circuit`). After repeated failures the
 //! breaker opens and the sink is skipped until its cooldown passes, so a dead
-//! sink costs nothing. Breaker state is reported by [`Anchorer::health`].
+//! sink costs nothing. Breaker state shows up in `PgStore::health`.
 
 use crate::anchor::{Anchor, AnchorSink};
+use crate::health::HealthStatus;
 use crate::verify::Verdict;
 use reliakit_circuit::{CircuitBreaker, State};
-use reliakit_health::{Criticality, Health, HealthReport};
+use reliakit_health::{Criticality, HealthReport};
 use reliakit_timeout::Timeout;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,56 +18,27 @@ use std::time::{Duration, Instant};
 
 /// Settings for an [`Anchorer`].
 #[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
-pub struct AnchorerConfig {
-    /// Time budget for one sink write, in milliseconds.
-    pub write_budget_ms: u64,
+pub(crate) struct AnchorerConfig {
+    /// Time budget for one sink write.
+    pub(crate) write_timeout: Duration,
     /// Consecutive failures that open a sink's circuit.
-    pub failure_threshold: u32,
-    /// How long an open circuit stays open before a trial write, in milliseconds.
-    pub cooldown_ms: u64,
+    pub(crate) failure_threshold: u32,
+    /// How long an open circuit stays open before a trial write.
+    pub(crate) cooldown: Duration,
 }
 
 impl Default for AnchorerConfig {
     fn default() -> Self {
         AnchorerConfig {
-            write_budget_ms: 2_000,
+            write_timeout: Duration::from_secs(2),
             failure_threshold: 3,
-            cooldown_ms: 30_000,
+            cooldown: Duration::from_secs(30),
         }
     }
 }
 
-impl AnchorerConfig {
-    /// The defaults: 2 s per write, open after 3 failures, 30 s cooldown.
-    ///
-    /// ```
-    /// use tamperlog::anchorer::AnchorerConfig;
-    ///
-    /// let cfg = AnchorerConfig::new().with_write_budget_ms(500).with_failure_threshold(5);
-    /// assert_eq!(cfg.write_budget_ms, 500);
-    /// ```
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Set the time budget for one sink write, in milliseconds.
-    pub fn with_write_budget_ms(mut self, ms: u64) -> Self {
-        self.write_budget_ms = ms;
-        self
-    }
-
-    /// Set how many consecutive failures open a sink's circuit.
-    pub fn with_failure_threshold(mut self, n: u32) -> Self {
-        self.failure_threshold = n;
-        self
-    }
-
-    /// Set how long an open circuit waits before a trial write, in milliseconds.
-    pub fn with_cooldown_ms(mut self, ms: u64) -> Self {
-        self.cooldown_ms = ms;
-        self
-    }
+fn ms(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// What happened when one sink was asked to store an anchor.
@@ -86,16 +58,24 @@ pub enum SinkOutcome {
     Busy,
 }
 
-/// Per-sink outcome of [`Anchorer::anchor`].
+/// What each sink did with one anchor, from `PgStore::anchor`.
 #[derive(Debug, Clone)]
 pub struct AnchorReport {
-    /// The anchor that was offered to every sink.
-    pub anchor: Anchor,
-    /// `(sink name, outcome)` in sink order.
-    pub outcomes: Vec<(String, SinkOutcome)>,
+    pub(crate) anchor: Anchor,
+    pub(crate) outcomes: Vec<(String, SinkOutcome)>,
 }
 
 impl AnchorReport {
+    /// The anchor that was offered to every sink.
+    pub fn anchor(&self) -> &Anchor {
+        &self.anchor
+    }
+
+    /// `(sink name, outcome)` in sink order.
+    pub fn outcomes(&self) -> impl Iterator<Item = (&str, &SinkOutcome)> {
+        self.outcomes.iter().map(|(n, o)| (n.as_str(), o))
+    }
+
     /// Number of sinks that durably stored the anchor.
     pub fn written(&self) -> usize {
         self.outcomes
@@ -115,7 +95,7 @@ struct Slot {
 }
 
 /// Fans an anchor out to every configured sink.
-pub struct Anchorer {
+pub(crate) struct Anchorer {
     slots: Vec<Slot>,
     timeout: Timeout,
     epoch: Instant,
@@ -128,25 +108,25 @@ impl std::fmt::Debug for Anchorer {
                 "sinks",
                 &self.slots.iter().map(|s| s.sink.name()).collect::<Vec<_>>(),
             )
-            .field("write_budget_ms", &self.timeout.budget())
+            .field("write_timeout_ms", &self.timeout.budget())
             .finish()
     }
 }
 
 impl Anchorer {
     /// Build an anchorer over `sinks`.
-    pub fn new(sinks: Vec<Arc<dyn AnchorSink>>, cfg: AnchorerConfig) -> Self {
+    pub(crate) fn new(sinks: Vec<Arc<dyn AnchorSink>>, cfg: AnchorerConfig) -> Self {
         let slots = sinks
             .into_iter()
             .map(|sink| Slot {
                 sink,
-                breaker: Mutex::new(CircuitBreaker::new(cfg.failure_threshold, cfg.cooldown_ms)),
+                breaker: Mutex::new(CircuitBreaker::new(cfg.failure_threshold, ms(cfg.cooldown))),
                 busy: Arc::new(AtomicBool::new(false)),
             })
             .collect();
         Anchorer {
             slots,
-            timeout: Timeout::new(cfg.write_budget_ms),
+            timeout: Timeout::new(ms(cfg.write_timeout)),
             epoch: Instant::now(),
         }
     }
@@ -157,7 +137,7 @@ impl Anchorer {
 
     /// Offer `anchor` to every sink. Never fails: problems are reported per
     /// sink and feed the circuit breakers.
-    pub async fn anchor(&self, anchor: Anchor) -> AnchorReport {
+    pub(crate) async fn anchor(&self, anchor: Anchor) -> AnchorReport {
         let mut outcomes = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
             let name = slot.sink.name().to_string();
@@ -202,41 +182,35 @@ impl Anchorer {
     }
 
     /// Circuit state of each sink, by name.
-    pub fn sink_states(&self) -> Vec<(String, State)> {
+    pub(crate) fn sink_states(&self) -> Vec<(String, State)> {
         self.slots
             .iter()
             .map(|s| (s.sink.name().to_string(), lock(&s.breaker).state()))
             .collect()
     }
 
-    /// Health report: the chain verdict (critical, if given) and one optional
-    /// component per sink. An open circuit makes the report degraded, not
+    /// Add one optional component per sink. An open circuit is degraded, not
     /// unhealthy, because appends keep working without anchors.
-    pub fn health(&self, verdict: Option<&Verdict>) -> HealthReport {
-        let mut report = HealthReport::new();
-        if let Some(v) = verdict {
-            report = report
-                .critical("chain", verdict_health(v))
-                .detail(v.to_string());
-        }
+    pub(crate) fn add_health(&self, mut report: HealthReport) -> HealthReport {
         for (name, state) in self.sink_states() {
             let status = match state {
-                State::Closed => Health::Healthy,
-                State::HalfOpen | State::Open => Health::Degraded,
-            };
+                State::Closed => HealthStatus::Healthy,
+                State::HalfOpen | State::Open => HealthStatus::Degraded,
+            }
+            .to_inner();
             report.push(format!("anchor:{name}"), status, Criticality::Optional);
         }
         report
     }
 }
 
-/// Map a verdict to a health status: only `Ok` is healthy.
-pub fn verdict_health(v: &Verdict) -> Health {
-    match v {
-        Verdict::Ok { .. } => Health::Healthy,
-        // Unverifiable rows are not healthy: they may hide an edited epoch.
-        Verdict::KeyEpochUnknown { .. } => Health::Unhealthy,
-        Verdict::Broken { .. } | Verdict::TruncatedSinceAnchor { .. } => Health::Unhealthy,
+/// Map a verdict to a health status: only `Ok` is healthy. Unverifiable
+/// rows (`KeyEpochUnknown`) are unhealthy too: they may hide an edited epoch.
+pub(crate) fn verdict_health(v: &Verdict) -> HealthStatus {
+    if v.is_ok() {
+        HealthStatus::Healthy
+    } else {
+        HealthStatus::Unhealthy
     }
 }
 
@@ -255,7 +229,7 @@ mod tests {
             "failing"
         }
         fn write(&self, _: &Anchor) -> Result<(), Error> {
-            Err(Error::Io(std::io::Error::other("disk gone")))
+            Err(std::io::Error::other("disk gone").into())
         }
     }
 
@@ -271,26 +245,20 @@ mod tests {
     }
 
     fn anchor() -> Anchor {
-        Anchor {
-            v: 1,
-            chain_id: "c".into(),
-            row_id: 1,
-            event_hash: "a".repeat(64),
-            key_epoch: 0,
-            anchored_at: "2026-01-01T00:00:00.000Z".into(),
+        crate::anchor::tests::anchor("c", 1, &"a".repeat(64), 0)
+    }
+
+    fn cfg(timeout_ms: u64, threshold: u32) -> AnchorerConfig {
+        AnchorerConfig {
+            write_timeout: Duration::from_millis(timeout_ms),
+            failure_threshold: threshold,
+            cooldown: Duration::from_secs(60),
         }
     }
 
     #[tokio::test]
     async fn failing_sink_opens_circuit_and_is_skipped() {
-        let a = Anchorer::new(
-            vec![Arc::new(Failing)],
-            AnchorerConfig {
-                write_budget_ms: 500,
-                failure_threshold: 2,
-                cooldown_ms: 60_000,
-            },
-        );
+        let a = Anchorer::new(vec![Arc::new(Failing)], cfg(500, 2));
         assert!(matches!(
             a.anchor(anchor()).await.outcomes[0].1,
             SinkOutcome::Failed(_)
@@ -301,21 +269,14 @@ mod tests {
         ));
         assert_eq!(a.anchor(anchor()).await.outcomes[0].1, SinkOutcome::Skipped);
         assert_eq!(a.sink_states()[0].1, State::Open);
-        let h = a.health(Some(&Verdict::Ok {
-            checked: 1,
-            last_hash: None,
-        }));
-        assert_eq!(h.overall(), Health::Degraded);
+        let h = crate::health::HealthReport::new(a.add_health(HealthReport::new()));
+        assert_eq!(h.status(), HealthStatus::Degraded);
+        assert_eq!(h.components().next().unwrap().name(), "anchor:failing");
     }
 
     #[tokio::test]
     async fn hung_sink_is_not_called_again_while_busy() {
-        let a = Anchorer::new(
-            vec![Arc::new(Slow)],
-            AnchorerConfig::new()
-                .with_write_budget_ms(20)
-                .with_failure_threshold(100),
-        );
+        let a = Anchorer::new(vec![Arc::new(Slow)], cfg(20, 100));
         assert_eq!(
             a.anchor(anchor()).await.outcomes[0].1,
             SinkOutcome::TimedOut
@@ -330,27 +291,25 @@ mod tests {
 
     #[tokio::test]
     async fn slow_sink_times_out() {
-        let a = Anchorer::new(
-            vec![Arc::new(Slow)],
-            AnchorerConfig {
-                write_budget_ms: 50,
-                ..AnchorerConfig::default()
-            },
-        );
+        let a = Anchorer::new(vec![Arc::new(Slow)], cfg(50, 3));
         let r = a.anchor(anchor()).await;
         assert_eq!(r.outcomes[0].1, SinkOutcome::TimedOut);
         assert_eq!(r.written(), 0);
     }
 
     #[test]
-    fn broken_chain_is_unhealthy() {
-        let a = Anchorer::new(vec![], AnchorerConfig::default());
+    fn only_ok_is_healthy() {
         let v = Verdict::KeyEpochUnknown {
             row_id: 1,
             epoch: 2,
         };
-        assert_eq!(a.health(Some(&v)).overall(), Health::Unhealthy);
+        assert_eq!(verdict_health(&v), HealthStatus::Unhealthy);
         let v = Verdict::TruncatedSinceAnchor { anchor: anchor() };
-        assert_eq!(a.health(Some(&v)).overall(), Health::Unhealthy);
+        assert_eq!(verdict_health(&v), HealthStatus::Unhealthy);
+        let v = Verdict::Ok {
+            checked: 0,
+            last_hash: None,
+        };
+        assert_eq!(verdict_health(&v), HealthStatus::Healthy);
     }
 }

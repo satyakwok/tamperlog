@@ -2,22 +2,27 @@
 //! Run: cargo run --example postgres --features postgres
 
 // readme-begin
-use std::sync::Arc;
-use tamperlog::{anchor::read_anchors, pg::*, *};
+use tamperlog::{Action, Actor, Anchor, ChainId, Event, EventType, FileSink, KeyRing, PgStore};
 // readme-end
 
 #[tokio::main]
 #[rustfmt::skip]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // readme-begin
-    let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
-    let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
-    let store = PgStore::new(pool, keys).with_sinks(vec![Arc::new(FileSink::new("anchors.jsonl"))]);
+    let store = PgStore::builder(std::env::var("DATABASE_URL")?)
+        .keys(KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?) // "1:<64 hex chars>"
+        .sink(FileSink::new("anchors.jsonl"))
+        .connect().await?;
     store.migrate().await?;
-    let event = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }));
-    store.append(&event).await?;
-    store.anchor("billing").await?; // writes the tip to every sink
-    println!("{}", store.verify("billing", read_anchors("anchors.jsonl")?).await?);
+    let billing = ChainId::new("billing")?;
+    let paid = Event::builder(billing.clone(), EventType::new("invoice.paid")?)
+        .actor(Actor::new("user")?)
+        .action(Action::new("pay")?)
+        .payload(serde_json::json!({ "invoice": 42 }))
+        .build()?;
+    store.append(&paid).await?;
+    store.anchor(&billing).await?; // writes the tip to every sink
+    println!("{}", store.verify(&billing, Anchor::read_file("anchors.jsonl")?).await?);
     // readme-end
     Ok(())
 }

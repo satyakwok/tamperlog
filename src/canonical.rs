@@ -28,18 +28,18 @@ use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
 /// Keys whose values are redacted (case-insensitive).
-pub const SECRET_KEY_PATTERN: &str = r"(?i)(api[_-]?key|secret|token|password|authorization|bearer|cookie|private[_-]?key|mnemonic|seed[_-]?phrase)";
+pub(crate) const SECRET_KEY_PATTERN: &str = r"(?i)(api[_-]?key|secret|token|password|authorization|bearer|cookie|private[_-]?key|mnemonic|seed[_-]?phrase)";
 /// String values that are redacted.
-pub const SECRET_VALUE_PATTERN: &str =
+pub(crate) const SECRET_VALUE_PATTERN: &str =
     r"(sk-[A-Za-z0-9]{8,}|[0-9]{6,}:AA[0-9A-Za-z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)";
 /// Replacement string for redacted values.
-pub const REDACTED: &str = "[REDACTED]";
+pub(crate) const REDACTED: &str = "[REDACTED]";
 /// Largest integer magnitude that JavaScript represents exactly.
-pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
+pub(crate) const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 /// Deepest nesting of arrays and objects accepted in a payload.
-pub const MAX_DEPTH: usize = 128;
+pub(crate) const MAX_DEPTH: usize = 128;
 /// Upper bound on the canonical payload size, in bytes.
-pub const MAX_CANONICAL_BYTES: usize = 1 << 20;
+pub(crate) const MAX_CANONICAL_BYTES: usize = 1 << 20;
 
 fn key_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -62,7 +62,7 @@ fn check_depth(value: &Value) -> Result<(), Error> {
             _ => continue,
         };
         if d + 1 > MAX_DEPTH {
-            return Err(Error::Encoding(format!(
+            return Err(Error::encoding(format!(
                 "payload nesting exceeds {MAX_DEPTH} levels"
             )));
         }
@@ -74,7 +74,7 @@ fn check_depth(value: &Value) -> Result<(), Error> {
 /// Apply v1 redaction (step 1) and return the redacted copy. Recursive: call
 /// it only on values that passed the depth check (as [`canonical_payload`]
 /// does).
-pub fn redact(value: &Value) -> Value {
+pub(crate) fn redact(value: &Value) -> Value {
     match value {
         Value::String(s) if value_re().is_match(s) => Value::String(REDACTED.to_string()),
         Value::Array(items) => Value::Array(items.iter().map(redact).collect()),
@@ -96,12 +96,12 @@ pub fn redact(value: &Value) -> Value {
 
 /// Encode an (already redacted) value as v1 canonical JSON, enforcing the
 /// restrictions in step 3.
-pub fn to_canonical(value: &Value) -> Result<String, Error> {
+pub(crate) fn to_canonical(value: &Value) -> Result<String, Error> {
     check_depth(value)?;
     let mut out = String::new();
     write_value(value, &mut out)?;
     if out.len() > MAX_CANONICAL_BYTES {
-        return Err(Error::Encoding(format!(
+        return Err(Error::encoding(format!(
             "canonical payload is {} bytes, limit is {MAX_CANONICAL_BYTES}",
             out.len()
         )));
@@ -110,15 +110,7 @@ pub fn to_canonical(value: &Value) -> Result<String, Error> {
 }
 
 /// Full v1 pipeline for a payload: null to `{}`, redact, canonicalize.
-///
-/// ```
-/// use tamperlog::canonical::canonical_payload;
-///
-/// let v = serde_json::json!({ "b": 1, "a": { "password": "x" } });
-/// assert_eq!(canonical_payload(&v)?, r#"{"a":{"password":"[REDACTED]"},"b":1}"#);
-/// # Ok::<(), tamperlog::Error>(())
-/// ```
-pub fn canonical_payload(payload: &Value) -> Result<String, Error> {
+pub(crate) fn canonical_payload(payload: &Value) -> Result<String, Error> {
     check_depth(payload)?;
     let base = if payload.is_null() {
         Value::Object(serde_json::Map::new())
@@ -129,12 +121,12 @@ pub fn canonical_payload(payload: &Value) -> Result<String, Error> {
 }
 
 /// `lowercase_hex(SHA-256(bytes))`.
-pub fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
 /// The v1 payload hash of a canonical payload string.
-pub fn payload_hash(canonical: &str) -> String {
+pub(crate) fn payload_hash(canonical: &str) -> String {
     sha256_hex(canonical.as_bytes())
 }
 
@@ -148,12 +140,12 @@ fn write_value(value: &Value, out: &mut String) -> Result<(), Error> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).unwrap_or(i64::MAX)
             } else {
-                return Err(Error::Encoding(
-                    "floating-point numbers are not allowed in v1 payloads".into(),
+                return Err(Error::encoding(
+                    "floating-point numbers are not allowed in v1 payloads",
                 ));
             };
             if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&i) {
-                return Err(Error::Encoding(format!(
+                return Err(Error::encoding(format!(
                     "integer {n} is outside +-(2^53 - 1)"
                 )));
             }
@@ -173,7 +165,7 @@ fn write_value(value: &Value, out: &mut String) -> Result<(), Error> {
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
             if let Some(bad) = keys.iter().find(|k| !k.is_ascii()) {
-                return Err(Error::Encoding(format!(
+                return Err(Error::encoding(format!(
                     "object key {bad:?} is not ASCII (not allowed in v1)"
                 )));
             }
@@ -214,6 +206,19 @@ fn write_string(s: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn full_pipeline_sorts_and_redacts() {
+        let v = serde_json::json!({ "b": 1, "a": { "password": "x" } });
+        assert_eq!(
+            super::canonical_payload(&v).unwrap(),
+            r#"{"a":{"password":"[REDACTED]"},"b":1}"#
+        );
+        assert_eq!(
+            super::canonical_payload(&serde_json::Value::Null).unwrap(),
+            "{}"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

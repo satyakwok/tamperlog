@@ -1,15 +1,16 @@
-//! Hostile JSONL: records and anchors must parse or fail, never panic.
+//! Hostile files: exports and anchor lines must parse or fail, never panic.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use tamperlog::jsonl::JsonlReader;
-use tamperlog::{Anchor, Record};
+use tamperlog::{Anchor, ExportReader};
 
 fuzz_target!(|data: &[u8]| {
-    for r in JsonlReader::<_, Record>::new(data) {
-        let _ = r;
+    if let Ok(reader) = ExportReader::new(data) {
+        for r in reader {
+            let _ = r;
+        }
     }
-    for a in JsonlReader::<_, Anchor>::new(data) {
-        let _ = a;
+    for line in String::from_utf8_lossy(data).lines() {
+        let _ = Anchor::from_json(line);
     }
 });

@@ -1,84 +1,247 @@
-//! The event you append and the record that is stored.
+//! Events (what you append) and records (what is stored).
 
 use crate::canonical;
 use crate::error::Error;
+use crate::ids::{
+    Action, Actor, ChainId, EventTime, EventType, valid_chain_id, valid_event_time,
+    valid_event_type, valid_word,
+};
 use crate::keys::{KeyRing, hash_input};
-use reliakit_validate::{Validate, ValidationError, Violation};
+use reliakit_validate::{ValidationError, Violation};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Record format version written to exports.
-pub const FORMAT_VERSION: u32 = 1;
+/// Record format version (the `v` field of every stored row).
+pub(crate) const FORMAT_VERSION: u32 = 1;
 
-/// An event to append. Fields are validated before hashing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// An event to append. Build one with [`Event::builder`] or
+/// [`Chain::event`](crate::Chain::event).
+///
+/// ```
+/// use tamperlog::{Action, Actor, ChainId, Event, EventType};
+///
+/// let event = Event::builder(ChainId::new("billing")?, EventType::new("invoice.paid")?)
+///     .actor(Actor::new("user")?)
+///     .action(Action::new("pay")?)
+///     .payload(serde_json::json!({ "invoice": 42 }))
+///     .build()?;
+/// assert_eq!(event.chain_id().as_str(), "billing");
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq)]
 pub struct Event {
-    /// The chain this event belongs to. Empty string is the default chain.
-    pub chain_id: String,
-    /// Dotted event type, for example `user.login`.
-    pub event_type: String,
-    /// Who acted, for example `user`, `system`, `agent`.
-    pub actor_type: String,
-    /// What was done, for example `create`.
-    pub action: String,
-    /// UTC time, ISO 8601 with milliseconds and `Z`: `2026-01-02T03:04:05.678Z`.
-    pub event_time: String,
-    /// Arbitrary JSON payload (redacted and canonicalized before hashing).
-    pub payload: Value,
+    pub(crate) chain_id: ChainId,
+    pub(crate) event_type: EventType,
+    pub(crate) actor: Actor,
+    pub(crate) action: Action,
+    pub(crate) time: EventTime,
+    pub(crate) payload: Value,
 }
 
 impl Event {
-    /// Convenience constructor that stamps the current UTC time.
-    pub fn now(
-        chain_id: impl Into<String>,
-        event_type: impl Into<String>,
-        actor_type: impl Into<String>,
-        action: impl Into<String>,
-        payload: Value,
-    ) -> Self {
-        Event {
-            chain_id: chain_id.into(),
-            event_type: event_type.into(),
-            actor_type: actor_type.into(),
-            action: action.into(),
-            event_time: iso_millis_now(),
-            payload,
+    /// Start building an event. Actor and action are required; the time
+    /// defaults to now and the payload to `{}`.
+    pub fn builder(chain_id: ChainId, event_type: EventType) -> EventBuilder {
+        EventBuilder {
+            chain_id,
+            event_type,
+            actor: None,
+            action: None,
+            time: None,
+            payload: Ok(Value::Object(serde_json::Map::new())),
         }
+    }
+
+    /// The chain this event belongs to.
+    pub fn chain_id(&self) -> &ChainId {
+        &self.chain_id
+    }
+
+    /// The event type.
+    pub fn event_type(&self) -> &EventType {
+        &self.event_type
+    }
+
+    /// Who acted.
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+
+    /// What was done.
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+
+    /// When it happened.
+    pub fn time(&self) -> &EventTime {
+        &self.time
     }
 }
 
-/// A stored, hashed row. `row_id` is the 1-based position in its chain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Builder for [`Event`].
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct EventBuilder {
+    chain_id: ChainId,
+    event_type: EventType,
+    actor: Option<Actor>,
+    action: Option<Action>,
+    time: Option<EventTime>,
+    payload: Result<Value, String>,
+}
+
+impl EventBuilder {
+    /// Who acted (required).
+    pub fn actor(mut self, actor: Actor) -> Self {
+        self.actor = Some(actor);
+        self
+    }
+
+    /// What was done (required).
+    pub fn action(mut self, action: Action) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    /// When it happened (default: now).
+    pub fn time(mut self, time: EventTime) -> Self {
+        self.time = Some(time);
+        self
+    }
+
+    /// The payload: any value that serializes to JSON. It is redacted and
+    /// canonicalized when the event is sealed. Floats are not allowed.
+    pub fn payload(mut self, payload: impl Serialize) -> Self {
+        self.payload = serde_json::to_value(payload).map_err(|e| e.to_string());
+        self
+    }
+
+    /// Finish. Fails if actor or action is missing, or the payload did not
+    /// serialize.
+    pub fn build(self) -> Result<Event, Error> {
+        let actor = self
+            .actor
+            .ok_or_else(|| Error::invalid("event needs an actor"))?;
+        let action = self
+            .action
+            .ok_or_else(|| Error::invalid("event needs an action"))?;
+        let payload = self
+            .payload
+            .map_err(|e| Error::encoding(format!("payload does not serialize: {e}")))?;
+        Ok(Event {
+            chain_id: self.chain_id,
+            event_type: self.event_type,
+            actor,
+            action,
+            time: self.time.unwrap_or_else(EventTime::now),
+            payload,
+        })
+    }
+}
+
+/// A stored, hashed row. Records read from files are untrusted until a
+/// [`Verifier`](crate::Verifier) has checked them.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
-    /// Format version (always 1 in this release).
-    pub v: u32,
-    /// Chain id.
-    pub chain_id: String,
-    /// 1-based sequence number within the chain.
-    pub row_id: u64,
-    /// See [`Event::event_time`].
-    pub event_time: String,
-    /// See [`Event::event_type`].
-    pub event_type: String,
-    /// See [`Event::actor_type`].
-    pub actor_type: String,
-    /// See [`Event::action`].
-    pub action: String,
-    /// The redacted, canonical payload exactly as hashed.
-    pub payload_canonical: String,
-    /// `hex(SHA-256(payload_canonical))`.
-    pub payload_hash: String,
-    /// Event hash of the previous row, `None` for row 1.
-    pub prev_hash: Option<String>,
-    /// This row's event hash.
-    pub event_hash: String,
-    /// Key epoch used for `event_hash` (0 = unkeyed SHA-256).
-    pub key_epoch: u32,
+    pub(crate) chain_id: String,
+    pub(crate) row_id: u64,
+    pub(crate) event_time: String,
+    pub(crate) event_type: String,
+    pub(crate) actor_type: String,
+    pub(crate) action: String,
+    pub(crate) payload_canonical: String,
+    pub(crate) payload_hash: String,
+    pub(crate) prev_hash: Option<String>,
+    pub(crate) event_hash: String,
+    pub(crate) key_epoch: u32,
 }
 
 impl Record {
-    /// The v1 hash input for this record.
-    pub fn hash_input(&self) -> String {
+    /// Seal `event` as the row after `after` (or as row 1), using the ring's
+    /// current key epoch. This is the low-level building block;
+    /// [`Chain`](crate::Chain) and `PgStore` call it for you.
+    ///
+    /// ```
+    /// use tamperlog::{Action, Actor, ChainId, Event, EventType, KeyRing, Record};
+    ///
+    /// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
+    /// let e = Event::builder(ChainId::new("orders")?, EventType::new("order.created")?)
+    ///     .actor(Actor::new("user")?)
+    ///     .action(Action::new("create")?)
+    ///     .build()?;
+    /// let first = Record::seal(&e, None, &keys)?;
+    /// let second = Record::seal(&e, Some(&first), &keys)?;
+    /// assert_eq!(second.prev_hash(), Some(first.event_hash()));
+    /// # Ok::<(), tamperlog::Error>(())
+    /// ```
+    pub fn seal(event: &Event, after: Option<&Record>, keys: &KeyRing) -> Result<Record, Error> {
+        if let Some(prev) = after {
+            if prev.chain_id != event.chain_id.as_str() {
+                return Err(Error::invalid(
+                    "event and previous row are on different chains",
+                ));
+            }
+        }
+        let row_id = after.map_or(1, |p| p.row_id + 1);
+        seal_at(event, row_id, after.map(|p| p.event_hash.as_str()), keys)
+    }
+
+    /// The chain id, as stored.
+    pub fn chain_id(&self) -> &str {
+        &self.chain_id
+    }
+
+    /// 1-based position in the chain.
+    pub fn row_id(&self) -> u64 {
+        self.row_id
+    }
+
+    /// Event time, as stored.
+    pub fn event_time(&self) -> &str {
+        &self.event_time
+    }
+
+    /// Event type, as stored.
+    pub fn event_type(&self) -> &str {
+        &self.event_type
+    }
+
+    /// Actor, as stored.
+    pub fn actor(&self) -> &str {
+        &self.actor_type
+    }
+
+    /// Action, as stored.
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+
+    /// The redacted, canonical payload JSON exactly as hashed.
+    pub fn payload_json(&self) -> &str {
+        &self.payload_canonical
+    }
+
+    /// `hex(SHA-256(payload_json))`.
+    pub fn payload_hash(&self) -> &str {
+        &self.payload_hash
+    }
+
+    /// The previous row's event hash; `None` for row 1.
+    pub fn prev_hash(&self) -> Option<&str> {
+        self.prev_hash.as_deref()
+    }
+
+    /// This row's event hash.
+    pub fn event_hash(&self) -> &str {
+        &self.event_hash
+    }
+
+    /// Key epoch of `event_hash` (0 = legacy unkeyed SHA-256).
+    pub fn key_epoch(&self) -> u32 {
+        self.key_epoch
+    }
+
+    pub(crate) fn hash_input(&self) -> String {
         hash_input(
             self.prev_hash.as_deref(),
             &self.payload_hash,
@@ -89,37 +252,44 @@ impl Record {
             &self.chain_id,
         )
     }
+
+    /// Structural checks on a stored record (not the hashes).
+    pub(crate) fn check_fields(&self) -> Result<(), String> {
+        ValidationError::empty()
+            .require_field(valid_chain_id(&self.chain_id), "chain_id", "invalid")
+            .require_field(valid_event_type(&self.event_type), "event_type", "invalid")
+            .require_field(valid_word(&self.actor_type), "actor_type", "invalid")
+            .require_field(valid_word(&self.action), "action", "invalid")
+            .require_field(valid_event_time(&self.event_time), "event_time", "invalid")
+            .require_field(self.row_id >= 1, "row_id", "must be 1 or higher")
+            .require(
+                is_hex64(&self.payload_hash),
+                Violation::with_field("payload_hash", "must be 64 lowercase hex chars"),
+            )
+            .require(
+                is_hex64(&self.event_hash),
+                Violation::with_field("event_hash", "must be 64 lowercase hex chars"),
+            )
+            .require(
+                self.prev_hash.as_deref().is_none_or(is_hex64),
+                Violation::with_field("prev_hash", "must be 64 lowercase hex chars or null"),
+            )
+            .finish()
+            .map_err(|e| e.to_string())
+    }
 }
 
-/// Seal `event` as row `row_id` after a tail with hash `prev_hash`, using the
-/// ring's current epoch. This is the low-level way records are created;
-/// [`Chain`](crate::Chain) and `PgStore` call it for you.
-///
-/// ```
-/// use tamperlog::{Event, KeyRing, record::seal};
-///
-/// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
-/// let e = Event::now("orders", "order.created", "user", "create", serde_json::json!({}));
-/// let first = seal(&e, 1, None, &keys)?;
-/// let second = seal(&e, 2, Some(&first.event_hash), &keys)?;
-/// assert_eq!(second.prev_hash.as_deref(), Some(first.event_hash.as_str()));
-/// # Ok::<(), tamperlog::Error>(())
-/// ```
-pub fn seal(
+/// Seal at an explicit position. Crate-internal: the public path is
+/// [`Record::seal`], which cannot be given an inconsistent position.
+pub(crate) fn seal_at(
     event: &Event,
     row_id: u64,
     prev_hash: Option<&str>,
     keys: &KeyRing,
 ) -> Result<Record, Error> {
-    event
-        .validate()
-        .map_err(|e| Error::Invalid(e.to_string()))?;
-    if row_id == 0 {
-        return Err(Error::Invalid("row_id starts at 1".into()));
-    }
-    if (row_id == 1) != prev_hash.is_none() {
-        return Err(Error::Invalid(
-            "row 1 has no previous hash and every later row has one".into(),
+    if row_id == 0 || (row_id == 1) != prev_hash.is_none() {
+        return Err(Error::invalid(
+            "row 1 has no previous hash and every later row has one",
         ));
     }
     let payload_canonical = canonical::canonical_payload(&event.payload)?;
@@ -128,23 +298,22 @@ pub fn seal(
     let input = hash_input(
         prev_hash,
         &payload_hash,
-        &event.event_type,
-        &event.actor_type,
-        &event.action,
-        &event.event_time,
-        &event.chain_id,
+        event.event_type.as_str(),
+        event.actor.as_str(),
+        event.action.as_str(),
+        event.time.as_str(),
+        event.chain_id.as_str(),
     );
     let event_hash = keys
         .event_hash(epoch, &input)
-        .ok_or_else(|| Error::Key(format!("no key for epoch {epoch}")))?;
+        .ok_or_else(|| Error::key(format!("no key for epoch {epoch}")))?;
     Ok(Record {
-        v: FORMAT_VERSION,
-        chain_id: event.chain_id.clone(),
+        chain_id: event.chain_id.as_str().to_string(),
         row_id,
-        event_time: event.event_time.clone(),
-        event_type: event.event_type.clone(),
-        actor_type: event.actor_type.clone(),
-        action: event.action.clone(),
+        event_time: event.time.as_str().to_string(),
+        event_type: event.event_type.as_str().to_string(),
+        actor_type: event.actor.as_str().to_string(),
+        action: event.action.as_str().to_string(),
         payload_canonical,
         payload_hash,
         prev_hash: prev_hash.map(str::to_string),
@@ -153,192 +322,140 @@ pub fn seal(
     })
 }
 
-/// Current UTC time in the v1 timestamp format.
-pub fn iso_millis_now() -> String {
-    chrono::Utc::now()
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string()
-}
-
-// ---- validation (reliakit-validate) ------------------------------------------
-
-fn chars_ok(s: &str, extra: &[char]) -> bool {
-    s.chars()
-        .all(|c| c.is_ascii_alphanumeric() || extra.contains(&c))
-}
-
-/// Chain ids: 0 to 128 chars of `[A-Za-z0-9._:-]` (empty = default chain).
-pub fn valid_chain_id(s: &str) -> bool {
-    s.len() <= 128 && chars_ok(s, &['.', '_', ':', '-'])
-}
-
-/// Event types: 1 to 128 chars of `[a-z0-9._-]`, starting with a letter.
-pub fn valid_event_type(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 128
-        && s.starts_with(|c: char| c.is_ascii_lowercase())
-        && s.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
-}
-
-/// Actor types and actions: 1 to 64 chars of `[a-z0-9_-]`.
-pub fn valid_actor_or_action(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
-}
-
-/// Timestamps: exactly `YYYY-MM-DDTHH:MM:SS.mmmZ` and a real UTC instant.
-pub fn valid_event_time(s: &str) -> bool {
-    // Leap seconds (":60") are rejected: JavaScript never produces them.
-    s.len() == 24
-        && s.get(17..19).is_some_and(|sec| sec != "60")
-        && chrono::DateTime::parse_from_rfc3339(s)
-            .map(|t| {
-                t.with_timezone(&chrono::Utc)
-                    .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                    .to_string()
-                    == s
-            })
-            .unwrap_or(false)
-}
-
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
-fn common_checks(
-    chain_id: &str,
-    event_type: &str,
-    actor_type: &str,
-    action: &str,
-    event_time: &str,
-) -> ValidationError {
-    ValidationError::empty()
-        .require_field(
-            valid_chain_id(chain_id),
-            "chain_id",
-            "must be at most 128 chars of [A-Za-z0-9._:-]",
-        )
-        .require_field(
-            valid_event_type(event_type),
-            "event_type",
-            "must be 1-128 chars of [a-z0-9._-] starting with a letter",
-        )
-        .require_field(
-            valid_actor_or_action(actor_type),
-            "actor_type",
-            "must be 1-64 chars of [a-z0-9_-]",
-        )
-        .require_field(
-            valid_actor_or_action(action),
-            "action",
-            "must be 1-64 chars of [a-z0-9_-]",
-        )
-        .require_field(
-            valid_event_time(event_time),
-            "event_time",
-            "must be UTC like 2026-01-02T03:04:05.678Z",
-        )
+/// The JSON shape of one record line in an export (format v1). Field names
+/// are part of the stable export format.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecordWire {
+    v: u32,
+    chain_id: String,
+    row_id: u64,
+    event_time: String,
+    event_type: String,
+    actor_type: String,
+    action: String,
+    payload_canonical: String,
+    payload_hash: String,
+    prev_hash: Option<String>,
+    event_hash: String,
+    key_epoch: u32,
 }
 
-impl Validate for Event {
-    type Error = ValidationError;
-
-    fn validate(&self) -> Result<(), ValidationError> {
-        common_checks(
-            &self.chain_id,
-            &self.event_type,
-            &self.actor_type,
-            &self.action,
-            &self.event_time,
-        )
-        .finish()
+impl From<&Record> for RecordWire {
+    fn from(r: &Record) -> Self {
+        RecordWire {
+            v: FORMAT_VERSION,
+            chain_id: r.chain_id.clone(),
+            row_id: r.row_id,
+            event_time: r.event_time.clone(),
+            event_type: r.event_type.clone(),
+            actor_type: r.actor_type.clone(),
+            action: r.action.clone(),
+            payload_canonical: r.payload_canonical.clone(),
+            payload_hash: r.payload_hash.clone(),
+            prev_hash: r.prev_hash.clone(),
+            event_hash: r.event_hash.clone(),
+            key_epoch: r.key_epoch,
+        }
     }
 }
 
-impl Validate for Record {
-    type Error = ValidationError;
+impl TryFrom<RecordWire> for Record {
+    type Error = Error;
 
-    fn validate(&self) -> Result<(), ValidationError> {
-        common_checks(
-            &self.chain_id,
-            &self.event_type,
-            &self.actor_type,
-            &self.action,
-            &self.event_time,
-        )
-        .require(
-            self.v == FORMAT_VERSION,
-            Violation::with_field("v", "unsupported format version"),
-        )
-        .require_field(self.row_id >= 1, "row_id", "must be 1 or higher")
-        .require_field(
-            is_hex64(&self.payload_hash),
-            "payload_hash",
-            "must be 64 lowercase hex chars",
-        )
-        .require_field(
-            is_hex64(&self.event_hash),
-            "event_hash",
-            "must be 64 lowercase hex chars",
-        )
-        .require_field(
-            self.prev_hash.as_deref().is_none_or(is_hex64),
-            "prev_hash",
-            "must be 64 lowercase hex chars or null",
-        )
-        .finish()
+    fn try_from(w: RecordWire) -> Result<Self, Error> {
+        if w.v != FORMAT_VERSION {
+            return Err(Error::format(format!(
+                "record format version {} is not supported (this build reads {FORMAT_VERSION})",
+                w.v
+            )));
+        }
+        Ok(Record {
+            chain_id: w.chain_id,
+            row_id: w.row_id,
+            event_time: w.event_time,
+            event_type: w.event_type,
+            actor_type: w.actor_type,
+            action: w.action,
+            payload_canonical: w.payload_canonical,
+            payload_hash: w.payload_hash,
+            prev_hash: w.prev_hash,
+            event_hash: w.event_hash,
+            key_epoch: w.key_epoch,
+        })
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
-    fn ev() -> Event {
-        Event {
-            chain_id: "acct-1".into(),
-            event_type: "user.login".into(),
-            actor_type: "user".into(),
-            action: "create".into(),
-            event_time: "2026-01-02T03:04:05.678Z".into(),
-            payload: json!({"n": 1}),
-        }
+    /// Test helper: an event with fixed fields.
+    pub(crate) fn event(chain: &str, i: u64) -> Event {
+        Event::builder(
+            ChainId::new(chain).unwrap(),
+            EventType::new("doc.update").unwrap(),
+        )
+        .actor(Actor::new("user").unwrap())
+        .action(Action::new("update").unwrap())
+        .time(EventTime::new(format!("2026-03-01T10:00:{:02}.000Z", i % 60)).unwrap())
+        .payload(json!({ "i": i, "note": format!("change {i}") }))
+        .build()
+        .unwrap()
     }
 
     #[test]
-    fn valid_event_passes() {
-        assert!(ev().validate().is_ok());
+    fn builder_requires_actor_and_action() {
+        let b = Event::builder(ChainId::new("c").unwrap(), EventType::new("a.b").unwrap());
+        assert!(b.clone().build().is_err());
+        assert!(b.clone().actor(Actor::new("u").unwrap()).build().is_err());
+        let e = b
+            .actor(Actor::new("u").unwrap())
+            .action(Action::new("x").unwrap())
+            .build()
+            .unwrap();
+        assert_eq!(e.payload, json!({}));
     }
 
     #[test]
-    fn pipe_and_bad_fields_are_rejected() {
-        let mut e = ev();
-        e.event_type = "a|b".into();
-        e.actor_type = String::new();
-        e.event_time = "2026-01-02 03:04:05".into();
-        e.chain_id = "has space".into();
-        let err = e.validate().unwrap_err();
-        assert_eq!(err.len(), 4, "{err}");
+    fn floats_fail_at_seal_time() {
+        let e = Event::builder(ChainId::new("c").unwrap(), EventType::new("a.b").unwrap())
+            .actor(Actor::new("u").unwrap())
+            .action(Action::new("x").unwrap())
+            .payload(json!({ "f": 1.5 }))
+            .build()
+            .unwrap();
+        assert!(Record::seal(&e, None, &KeyRing::new()).is_err());
     }
 
     #[test]
-    fn time_must_round_trip_exactly() {
-        assert!(valid_event_time("2026-06-06T12:00:03.999Z"));
-        assert!(!valid_event_time("2026-06-06T12:00:03.99Z"));
-        assert!(!valid_event_time("2026-02-30T12:00:03.999Z"));
-        assert!(!valid_event_time("2026-06-06T12:00:03.999+00:00"));
-        assert!(!valid_event_time("2016-12-31T23:59:60.000Z"));
-    }
-
-    #[test]
-    fn seal_enforces_row_one_rules() {
+    fn seal_positions() {
         let keys = KeyRing::new();
-        assert!(seal(&ev(), 1, None, &keys).is_ok());
-        assert!(seal(&ev(), 1, Some(&"0".repeat(64)), &keys).is_err());
-        assert!(seal(&ev(), 2, None, &keys).is_err());
+        let first = Record::seal(&event("c", 1), None, &keys).unwrap();
+        assert_eq!(first.row_id(), 1);
+        let second = Record::seal(&event("c", 2), Some(&first), &keys).unwrap();
+        assert_eq!(second.row_id(), 2);
+        assert!(Record::seal(&event("other", 3), Some(&second), &keys).is_err());
+        assert!(seal_at(&event("c", 1), 1, Some(&"0".repeat(64)), &keys).is_err());
+        assert!(seal_at(&event("c", 1), 2, None, &keys).is_err());
+    }
+
+    #[test]
+    fn wire_round_trip_and_version_check() {
+        let r = Record::seal(&event("c", 1), None, &KeyRing::new()).unwrap();
+        let json = serde_json::to_string(&RecordWire::from(&r)).unwrap();
+        let back: RecordWire = serde_json::from_str(&json).unwrap();
+        assert_eq!(Record::try_from(back).unwrap(), r);
+        let v2 = json.replace("\"v\":1", "\"v\":2");
+        let w: RecordWire = serde_json::from_str(&v2).unwrap();
+        assert_eq!(
+            Record::try_from(w).unwrap_err().kind(),
+            crate::ErrorKind::Format
+        );
     }
 }

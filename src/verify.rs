@@ -1,16 +1,15 @@
 //! Streaming chain verification.
 //!
-//! [`Verifier::start`] returns a [`VerifyState`] that consumes rows one at a
-//! time in `row_id` order and keeps only the previous hash, the previous row id
-//! and the anchor table, so memory does not grow with the chain. [`Verifier::verify`]
-//! drives it from any iterator.
+//! The verifier consumes rows one at a time in `row_id` order and keeps only
+//! the previous hash, the previous row id and the anchor table, so memory does
+//! not grow with the chain.
 
 use crate::anchor::Anchor;
 use crate::canonical;
 use crate::error::Error;
+use crate::ids::ChainId;
 use crate::keys::KeyRing;
 use crate::record::Record;
-use reliakit_validate::Validate;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -19,6 +18,7 @@ use std::fmt;
 #[non_exhaustive]
 pub enum Verdict {
     /// Every row checked out and every anchor for this chain was found intact.
+    #[non_exhaustive]
     Ok {
         /// Rows checked.
         checked: u64,
@@ -26,6 +26,7 @@ pub enum Verdict {
         last_hash: Option<String>,
     },
     /// The first row that failed, and why.
+    #[non_exhaustive]
     Broken {
         /// The failing row (the row at which the problem became visible).
         row_id: u64,
@@ -33,6 +34,7 @@ pub enum Verdict {
         reason: BreakReason,
     },
     /// The chain ends before a row that an anchor says was committed.
+    #[non_exhaustive]
     TruncatedSinceAnchor {
         /// The anchor naming the missing row (the latest one, if several).
         anchor: Anchor,
@@ -40,6 +42,7 @@ pub enum Verdict {
     /// A row uses a key epoch the verifier has no key for. Nothing can be said
     /// about that row or anything after it: treat this as a failure. It can
     /// mean the verifier lacks a newer key, or that a row's epoch was edited.
+    #[non_exhaustive]
     KeyEpochUnknown {
         /// The row.
         row_id: u64,
@@ -64,6 +67,7 @@ pub enum BreakReason {
     /// The row belongs to another chain.
     ChainIdMismatch,
     /// Row ids are not consecutive: a row was removed, inserted or moved.
+    #[non_exhaustive]
     SeqGap {
         /// The row id that should come next.
         expected: u64,
@@ -83,6 +87,25 @@ pub enum BreakReason {
     EpochBelowMinimum,
     /// An anchor names this row with a different hash or epoch.
     AnchorMismatch,
+}
+
+impl BreakReason {
+    /// A stable snake_case code for this reason, such as `seq_gap` or
+    /// `event_hash_mismatch`, used by `tamperlog verify --json`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            BreakReason::InvalidRecord(_) => "invalid_record",
+            BreakReason::ChainIdMismatch => "chain_id_mismatch",
+            BreakReason::SeqGap { .. } => "seq_gap",
+            BreakReason::GenesisHasPrev => "genesis_has_prev",
+            BreakReason::PrevHashMismatch => "prev_hash_mismatch",
+            BreakReason::PayloadHashMismatch => "payload_hash_mismatch",
+            BreakReason::EventHashMismatch => "event_hash_mismatch",
+            BreakReason::EpochRegression => "epoch_regression",
+            BreakReason::EpochBelowMinimum => "epoch_below_minimum",
+            BreakReason::AnchorMismatch => "anchor_mismatch",
+        }
+    }
 }
 
 impl fmt::Display for BreakReason {
@@ -117,7 +140,8 @@ impl fmt::Display for Verdict {
             Verdict::TruncatedSinceAnchor { anchor } => write!(
                 f,
                 "TRUNCATED: anchored row {} (hash {}) is missing",
-                anchor.row_id, anchor.event_hash
+                anchor.row_id(),
+                anchor.event_hash()
             ),
             Verdict::KeyEpochUnknown { row_id, epoch } => {
                 write!(f, "KEY EPOCH UNKNOWN: row {row_id} uses epoch {epoch}")
@@ -132,20 +156,21 @@ impl fmt::Display for Verdict {
 /// `Vec`); memory stays constant.
 ///
 /// ```
-/// use std::convert::Infallible;
-/// use tamperlog::{Chain, KeyRing, Verdict, Verifier};
+/// use tamperlog::{Action, Actor, Chain, ChainId, EventType, KeyRing, Verifier};
 ///
 /// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
-/// let mut chain = Chain::new("orders", keys.clone());
-/// chain.record("order.created", "user", "create", serde_json::json!({}))?;
-/// let rows = chain.records().iter().cloned().map(Ok::<_, Infallible>);
-/// let verdict = Verifier::new("orders", keys).min_epoch(1).verify(rows).unwrap();
+/// let orders = ChainId::new("orders")?;
+/// let mut chain = Chain::new(orders.clone(), keys.clone());
+/// let e = chain.event(EventType::new("order.created")?)
+///     .actor(Actor::new("user")?).action(Action::new("create")?).build()?;
+/// chain.append(&e)?;
+/// let verdict = Verifier::new(orders, keys).verify(chain.records().iter().cloned());
 /// assert!(verdict.is_ok());
 /// # Ok::<(), tamperlog::Error>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct Verifier {
-    chain_id: String,
+    chain_id: ChainId,
     keys: KeyRing,
     anchors: BTreeMap<u64, Anchor>,
     min_epoch: u32,
@@ -158,10 +183,10 @@ impl Verifier {
     /// If `keys` holds any key, rows below epoch 1 are rejected by default, so
     /// a chain rewritten as unkeyed epoch-0 rows does not verify. Call
     /// [`min_epoch(0)`](Self::min_epoch) to accept legacy epoch-0 rows.
-    pub fn new(chain_id: impl Into<String>, keys: KeyRing) -> Self {
+    pub fn new(chain_id: ChainId, keys: KeyRing) -> Self {
         let min_epoch = u32::from(keys.current_epoch() > 0);
         Verifier {
-            chain_id: chain_id.into(),
+            chain_id,
             keys,
             anchors: BTreeMap::new(),
             min_epoch,
@@ -176,10 +201,13 @@ impl Verifier {
         mut self,
         anchors: I,
     ) -> Result<Self, Error> {
-        for a in anchors.into_iter().filter(|a| a.chain_id == self.chain_id) {
+        for a in anchors
+            .into_iter()
+            .filter(|a| a.chain_id == self.chain_id.as_str())
+        {
             if let Some(prev) = self.anchors.get(&a.row_id) {
                 if prev.event_hash != a.event_hash || prev.key_epoch != a.key_epoch {
-                    return Err(Error::Invalid(format!(
+                    return Err(Error::invalid(format!(
                         "conflicting anchors for row {}",
                         a.row_id
                     )));
@@ -206,16 +234,19 @@ impl Verifier {
     /// is detected.
     ///
     /// ```
-    /// use std::convert::Infallible;
-    /// use tamperlog::{Chain, KeyRing, Verifier};
+    /// use tamperlog::{Action, Actor, Anchor, Chain, ChainId, EventType, KeyRing, Verifier};
     ///
-    /// let mut chain = Chain::new("orders", KeyRing::new());
+    /// let orders = ChainId::new("orders")?;
+    /// let mut chain = Chain::new(orders.clone(), KeyRing::new());
     /// for i in 0..3 {
-    ///     chain.record("order.created", "user", "create", serde_json::json!({ "i": i }))?;
+    ///     let e = chain.event(EventType::new("order.created")?)
+    ///         .actor(Actor::new("user")?).action(Action::new("create")?)
+    ///         .payload(serde_json::json!({ "i": i })).build()?;
+    ///     chain.append(&e)?;
     /// }
-    /// let checkpoint = tamperlog::Anchor::for_record(&chain.records()[0]);
-    /// let tail = chain.records()[1..].iter().cloned().map(Ok::<_, Infallible>);
-    /// let v = Verifier::new("orders", KeyRing::new()).resume_from(checkpoint).verify(tail).unwrap();
+    /// let checkpoint = Anchor::for_record(&chain.records()[0]);
+    /// let tail = chain.records()[1..].iter().cloned();
+    /// let v = Verifier::new(orders, KeyRing::new()).resume_from(checkpoint).verify(tail);
     /// assert!(v.is_ok());
     /// # Ok::<(), tamperlog::Error>(())
     /// ```
@@ -224,13 +255,19 @@ impl Verifier {
         self
     }
 
+    /// The chain this verifier checks.
+    pub fn chain_id(&self) -> &ChainId {
+        &self.chain_id
+    }
+
     /// The row id after which verification starts (0 for a full verify).
-    pub fn starts_after(&self) -> u64 {
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    pub(crate) fn starts_after(&self) -> u64 {
         self.resume.as_ref().map_or(0, |a| a.row_id)
     }
 
     /// Begin an incremental verification.
-    pub fn start(&self) -> VerifyState<'_> {
+    pub(crate) fn start(&self) -> VerifyState<'_> {
         VerifyState {
             v: self,
             prev: self.resume.as_ref().map(|a| Prev {
@@ -243,13 +280,24 @@ impl Verifier {
         }
     }
 
-    /// Verify every row from `rows` (must be in `row_id` order as stored).
-    /// Source errors (I/O, parse) are returned as `Err`; chain problems are a
-    /// [`Verdict`].
-    pub fn verify<I, E>(&self, rows: I) -> Result<Verdict, E>
-    where
-        I: IntoIterator<Item = Result<Record, E>>,
-    {
+    /// Verify every row from `rows`, in `row_id` order as stored.
+    pub fn verify(&self, rows: impl IntoIterator<Item = Record>) -> Verdict {
+        let mut st = self.start();
+        for row in rows {
+            if !st.push(&row) {
+                break;
+            }
+        }
+        st.finish()
+    }
+
+    /// Like [`verify`](Self::verify), for fallible sources such as an
+    /// [`ExportReader`](crate::ExportReader). Source errors (I/O, parse) are
+    /// returned as `Err`; chain problems are a [`Verdict`].
+    pub fn try_verify<E>(
+        &self,
+        rows: impl IntoIterator<Item = Result<Record, E>>,
+    ) -> Result<Verdict, E> {
         let mut st = self.start();
         for row in rows {
             if !st.push(&row?) {
@@ -267,7 +315,7 @@ struct Prev {
 }
 
 /// Incremental verification state. Memory is constant in the chain length.
-pub struct VerifyState<'a> {
+pub(crate) struct VerifyState<'a> {
     v: &'a Verifier,
     prev: Option<Prev>,
     checked: u64,
@@ -277,7 +325,7 @@ pub struct VerifyState<'a> {
 impl VerifyState<'_> {
     /// Feed the next row. Returns `false` once a verdict is final (the caller
     /// may stop reading).
-    pub fn push(&mut self, r: &Record) -> bool {
+    pub(crate) fn push(&mut self, r: &Record) -> bool {
         if self.done.is_some() {
             return false;
         }
@@ -301,10 +349,10 @@ impl VerifyState<'_> {
                 reason,
             })
         };
-        if let Err(e) = r.validate() {
-            return broken(BreakReason::InvalidRecord(e.to_string()));
+        if let Err(e) = r.check_fields() {
+            return broken(BreakReason::InvalidRecord(e));
         }
-        if r.chain_id != self.v.chain_id {
+        if r.chain_id != self.v.chain_id.as_str() {
             return broken(BreakReason::ChainIdMismatch);
         }
         match &self.prev {
@@ -357,7 +405,7 @@ impl VerifyState<'_> {
 
     /// Finish: report the first failure, a truncation against the latest
     /// anchor beyond the last row, or `Ok`.
-    pub fn finish(self) -> Verdict {
+    pub(crate) fn finish(self) -> Verdict {
         if let Some(v) = self.done {
             return v;
         }
@@ -375,21 +423,16 @@ impl VerifyState<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::{Event, seal};
-    use serde_json::json;
-    use std::convert::Infallible;
+    use crate::record::{Event, seal_at};
 
     const CHAIN: &str = "acct-7";
 
     fn event(i: u64) -> Event {
-        Event {
-            chain_id: CHAIN.into(),
-            event_type: "doc.update".into(),
-            actor_type: "user".into(),
-            action: "update".into(),
-            event_time: format!("2026-03-01T10:00:{:02}.000Z", i % 60),
-            payload: json!({"i": i, "note": format!("change {i}")}),
-        }
+        crate::record::tests::event(CHAIN, i)
+    }
+
+    fn cid() -> ChainId {
+        ChainId::new(CHAIN).unwrap()
     }
 
     /// Build a chain of `n` rows, switching key rings at the given row ids.
@@ -403,14 +446,13 @@ mod tests {
                 .map(|(_, r)| r.clone())
                 .unwrap_or_default();
             let prev = out.last().map(|r| r.event_hash.clone());
-            out.push(seal(&event(i), i, prev.as_deref(), &ring).unwrap());
+            out.push(seal_at(&event(i), i, prev.as_deref(), &ring).unwrap());
         }
         out
     }
 
     fn run(v: &Verifier, rows: &[Record]) -> Verdict {
-        v.verify(rows.iter().cloned().map(Ok::<_, Infallible>))
-            .unwrap()
+        v.verify(rows.iter().cloned())
     }
 
     fn key(b: u8) -> Vec<u8> {
@@ -424,7 +466,7 @@ mod tests {
     #[test]
     fn intact_chain_is_ok() {
         let rows = chain(5, &[(1, ring1())]);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Ok {
@@ -436,7 +478,7 @@ mod tests {
 
     #[test]
     fn empty_chain_is_ok() {
-        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &[]);
+        let v = run(&Verifier::new(cid(), KeyRing::new()), &[]);
         assert_eq!(
             v,
             Verdict::Ok {
@@ -450,7 +492,7 @@ mod tests {
     fn edited_middle_payload_is_broken() {
         let mut rows = chain(5, &[(1, ring1())]);
         rows[2].payload_canonical = rows[2].payload_canonical.replace("change 3", "change X");
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -465,7 +507,7 @@ mod tests {
         let mut rows = chain(5, &[(1, ring1())]);
         rows[2].payload_canonical = rows[2].payload_canonical.replace("change 3", "change X");
         rows[2].payload_hash = canonical::payload_hash(&rows[2].payload_canonical);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -479,7 +521,7 @@ mod tests {
     fn edited_middle_metadata_is_broken() {
         let mut rows = chain(5, &[(1, ring1())]);
         rows[1].actor_type = "system".into();
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -495,9 +537,9 @@ mod tests {
         // hash, but the next row still points at the old hash.
         let mut rows = chain(5, &[]);
         let mut e = event(3);
-        e.payload = json!({"i": 3, "note": "forged"});
-        rows[2] = seal(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap();
-        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &rows);
+        e.payload = serde_json::json!({"i": 3, "note": "forged"});
+        rows[2] = seal_at(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap();
+        let v = run(&Verifier::new(cid(), KeyRing::new()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -511,7 +553,7 @@ mod tests {
     fn deleted_head_rows_are_broken() {
         // Regression: a stream starting after row 1 used to be accepted.
         let rows = chain(5, &[(1, ring1())]);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows[2..]);
+        let v = run(&Verifier::new(cid(), ring1()), &rows[2..]);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -523,7 +565,7 @@ mod tests {
         for (i, r) in renumbered.iter_mut().enumerate() {
             r.row_id = i as u64 + 1;
         }
-        let v = run(&Verifier::new(CHAIN, ring1()), &renumbered);
+        let v = run(&Verifier::new(cid(), ring1()), &renumbered);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -538,7 +580,7 @@ mod tests {
         let rows = chain(5, &[(1, ring1())]);
         let cp = Anchor::for_record(&rows[1]);
         let v = run(
-            &Verifier::new(CHAIN, ring1()).resume_from(cp.clone()),
+            &Verifier::new(cid(), ring1()).resume_from(cp.clone()),
             &rows[2..],
         );
         assert_eq!(
@@ -550,7 +592,7 @@ mod tests {
         );
         // A gap after the checkpoint is still caught.
         let v = run(
-            &Verifier::new(CHAIN, ring1()).resume_from(cp.clone()),
+            &Verifier::new(cid(), ring1()).resume_from(cp.clone()),
             &rows[3..],
         );
         assert_eq!(
@@ -563,7 +605,7 @@ mod tests {
         // A checkpoint that does not match the stream is caught.
         let mut bad = cp;
         bad.event_hash = "0".repeat(64);
-        let v = run(&Verifier::new(CHAIN, ring1()).resume_from(bad), &rows[2..]);
+        let v = run(&Verifier::new(cid(), ring1()).resume_from(bad), &rows[2..]);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -577,7 +619,7 @@ mod tests {
     fn deleted_middle_row_is_broken() {
         let mut rows = chain(5, &[(1, ring1())]);
         rows.remove(2);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -594,7 +636,7 @@ mod tests {
         for (i, r) in rows.iter_mut().enumerate() {
             r.row_id = i as u64 + 1;
         }
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -608,7 +650,7 @@ mod tests {
     fn reordered_rows_are_broken() {
         let mut rows = chain(5, &[(1, ring1())]);
         rows.swap(1, 2);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -623,7 +665,7 @@ mod tests {
         // Documented limitation: without an anchor a shorter chain is valid.
         let mut rows = chain(5, &[(1, ring1())]);
         rows.truncate(3);
-        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        let v = run(&Verifier::new(cid(), ring1()), &rows);
         assert_eq!(
             v,
             Verdict::Ok {
@@ -638,7 +680,7 @@ mod tests {
         let full = chain(5, &[(1, ring1())]);
         let anchor = Anchor::for_record(&full[3]);
         let rows = full[..3].to_vec();
-        let verifier = Verifier::new(CHAIN, ring1())
+        let verifier = Verifier::new(cid(), ring1())
             .with_anchors([anchor.clone()])
             .unwrap();
         assert_eq!(
@@ -652,7 +694,7 @@ mod tests {
         let rows = chain(5, &[(1, ring1())]);
         let mut anchor = Anchor::for_record(&rows[2]);
         anchor.event_hash = "f".repeat(64);
-        let verifier = Verifier::new(CHAIN, ring1())
+        let verifier = Verifier::new(cid(), ring1())
             .with_anchors([anchor])
             .unwrap();
         assert_eq!(
@@ -670,7 +712,7 @@ mod tests {
         let mut other = Anchor::for_record(&rows[2]);
         other.chain_id = "other".into();
         other.row_id = 99;
-        let verifier = Verifier::new(CHAIN, KeyRing::new())
+        let verifier = Verifier::new(cid(), KeyRing::new())
             .with_anchors([other])
             .unwrap();
         assert!(run(&verifier, &rows).is_ok());
@@ -680,7 +722,7 @@ mod tests {
     fn wrong_key_is_broken() {
         let rows = chain(3, &[(1, ring1())]);
         let wrong = KeyRing::new().with_key(1, key(8)).unwrap();
-        let v = run(&Verifier::new(CHAIN, wrong), &rows);
+        let v = run(&Verifier::new(cid(), wrong), &rows);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -693,7 +735,7 @@ mod tests {
     #[test]
     fn missing_key_epoch_is_reported() {
         let rows = chain(3, &[(1, ring1())]);
-        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &rows);
+        let v = run(&Verifier::new(cid(), KeyRing::new()), &rows);
         assert_eq!(
             v,
             Verdict::KeyEpochUnknown {
@@ -708,7 +750,7 @@ mod tests {
         // Regression (review): an attacker without the key re-seals the whole
         // chain as epoch 0. A keyed verifier must not accept it.
         let forged = chain(5, &[]);
-        let v = run(&Verifier::new(CHAIN, ring1()), &forged);
+        let v = run(&Verifier::new(cid(), ring1()), &forged);
         assert_eq!(
             v,
             Verdict::Broken {
@@ -726,11 +768,11 @@ mod tests {
         let epochs: Vec<u32> = rows.iter().map(|r| r.key_epoch).collect();
         assert_eq!(epochs, vec![0, 0, 1, 1, 2, 2]);
         // A chain with a legacy epoch-0 prefix needs an explicit min_epoch(0).
-        assert!(run(&Verifier::new(CHAIN, r2.clone()).min_epoch(0), &rows).is_ok());
+        assert!(run(&Verifier::new(cid(), r2.clone()).min_epoch(0), &rows).is_ok());
         // Without the retired epoch-1 key, rows 3-4 cannot be checked.
         let only2 = KeyRing::new().with_key(2, key(9)).unwrap();
         assert_eq!(
-            run(&Verifier::new(CHAIN, only2).min_epoch(0), &rows),
+            run(&Verifier::new(cid(), only2).min_epoch(0), &rows),
             Verdict::KeyEpochUnknown {
                 row_id: 3,
                 epoch: 1
@@ -738,7 +780,7 @@ mod tests {
         );
         // By default a keyed verifier rejects the unkeyed prefix.
         assert_eq!(
-            run(&Verifier::new(CHAIN, r2), &rows),
+            run(&Verifier::new(cid(), r2), &rows),
             Verdict::Broken {
                 row_id: 1,
                 reason: BreakReason::EpochBelowMinimum
@@ -751,9 +793,9 @@ mod tests {
         let r1 = ring1();
         let mut rows = chain(2, &[(1, r1.clone())]);
         let e = event(3);
-        rows.push(seal(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap());
+        rows.push(seal_at(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap());
         assert_eq!(
-            run(&Verifier::new(CHAIN, r1), &rows),
+            run(&Verifier::new(cid(), r1), &rows),
             Verdict::Broken {
                 row_id: 3,
                 reason: BreakReason::EpochRegression
@@ -766,7 +808,7 @@ mod tests {
         let mut rows = chain(2, &[]);
         rows[1].chain_id = "other".into();
         assert_eq!(
-            run(&Verifier::new(CHAIN, KeyRing::new()), &rows),
+            run(&Verifier::new(cid(), KeyRing::new()), &rows),
             Verdict::Broken {
                 row_id: 2,
                 reason: BreakReason::ChainIdMismatch
@@ -781,7 +823,7 @@ mod tests {
         let mut b = a.clone();
         b.event_hash = "e".repeat(64);
         assert!(
-            Verifier::new(CHAIN, KeyRing::new())
+            Verifier::new(cid(), KeyRing::new())
                 .with_anchors([a, b])
                 .is_err()
         );

@@ -1,36 +1,42 @@
 //! High-level, in-memory chain.
 //!
 //! [`Chain`] keeps row ids and previous hashes for you. Use it for tests,
-//! small logs, or to build an export; use `pg::PgStore` (feature `postgres`) for a
-//! database-backed log. [`crate::record::seal`] stays available as the
-//! low-level building block.
+//! small logs, or to build an export; use `PgStore` (feature `postgres`) for a
+//! database-backed log. [`Record::seal`] stays available as the low-level
+//! building block.
 
 use crate::anchor::Anchor;
 use crate::error::Error;
+use crate::ids::{ChainId, EventType};
 use crate::jsonl;
 use crate::keys::KeyRing;
-use crate::record::{Event, Record, seal};
+use crate::record::{Event, EventBuilder, Record};
 use crate::verify::{Verdict, Verifier};
-use serde_json::Value;
 use std::io::Write;
 
 /// An append-only chain held in memory.
 ///
 /// ```
-/// use tamperlog::{Chain, KeyRing};
+/// use tamperlog::{Action, Actor, Chain, ChainId, EventType, KeyRing};
 ///
-/// let mut chain = Chain::new("orders", KeyRing::new().with_key(1, vec![7; 32])?);
-/// chain.record("order.created", "user", "create", serde_json::json!({ "id": 1 }))?;
+/// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
+/// let mut chain = Chain::new(ChainId::new("orders")?, keys);
+/// let event = chain.event(EventType::new("order.created")?)
+///     .actor(Actor::new("user")?)
+///     .action(Action::new("create")?)
+///     .payload(serde_json::json!({ "id": 1 }))
+///     .build()?;
+/// chain.append(&event)?;
 /// let anchor = chain.anchor().expect("chain is not empty");
 /// assert!(chain.verify_with_anchors([anchor])?.is_ok());
 ///
-/// let mut jsonl = Vec::new();
-/// chain.export_jsonl(&mut jsonl)?; // input for `tamperlog verify`
+/// let mut export = Vec::new();
+/// chain.export_jsonl(&mut export)?; // input for `tamperlog verify`
 /// # Ok::<(), tamperlog::Error>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct Chain {
-    chain_id: String,
+    chain_id: ChainId,
     keys: KeyRing,
     min_epoch: u32,
     rows: Vec<Record>,
@@ -39,10 +45,10 @@ pub struct Chain {
 impl Chain {
     /// An empty chain. Rows are written with the ring's current epoch, and
     /// verification rejects rows below that epoch (no unkeyed downgrade).
-    pub fn new(chain_id: impl Into<String>, keys: KeyRing) -> Self {
+    pub fn new(chain_id: ChainId, keys: KeyRing) -> Self {
         let min_epoch = keys.current_epoch();
         Chain {
-            chain_id: chain_id.into(),
+            chain_id,
             keys,
             min_epoch,
             rows: Vec::new(),
@@ -50,47 +56,33 @@ impl Chain {
     }
 
     /// The chain id.
-    pub fn id(&self) -> &str {
+    pub fn id(&self) -> &ChainId {
         &self.chain_id
     }
 
-    /// Append a fully specified event. Its `chain_id` must match this chain.
-    pub fn append(&mut self, event: &Event) -> Result<&Record, Error> {
-        if event.chain_id != self.chain_id {
-            return Err(Error::Invalid(format!(
-                "event belongs to chain {:?}, not {:?}",
-                event.chain_id, self.chain_id
-            )));
-        }
-        let prev = self.rows.last().map(|r| r.event_hash.as_str());
-        let row_id = self.rows.len() as u64 + 1;
-        let rec = seal(event, row_id, prev, &self.keys)?;
-        self.rows.push(rec);
-        Ok(self.rows.last().expect("just pushed"))
+    /// Start an event on this chain.
+    pub fn event(&self, event_type: EventType) -> EventBuilder {
+        Event::builder(self.chain_id.clone(), event_type)
     }
 
-    /// Append an event stamped with the current UTC time.
-    pub fn record(
-        &mut self,
-        event_type: &str,
-        actor_type: &str,
-        action: &str,
-        payload: Value,
-    ) -> Result<&Record, Error> {
-        let e = Event::now(
-            self.chain_id.clone(),
-            event_type,
-            actor_type,
-            action,
-            payload,
-        );
-        self.append(&e)
+    /// Append an event. Its chain id must match this chain.
+    pub fn append(&mut self, event: &Event) -> Result<&Record, Error> {
+        if event.chain_id != self.chain_id {
+            return Err(Error::invalid(format!(
+                "event belongs to chain {:?}, not {:?}",
+                event.chain_id.as_str(),
+                self.chain_id.as_str()
+            )));
+        }
+        let rec = Record::seal(event, self.rows.last(), &self.keys)?;
+        self.rows.push(rec);
+        Ok(self.rows.last().expect("just pushed"))
     }
 
     /// Add a key epoch; later rows use it. Earlier rows keep verifying.
     pub fn rotate_key(&mut self, epoch: u32, key: Vec<u8>) -> Result<(), Error> {
         if epoch <= self.keys.current_epoch() {
-            return Err(Error::Key(format!(
+            return Err(Error::key(format!(
                 "new epoch must be above {}",
                 self.keys.current_epoch()
             )));
@@ -115,35 +107,25 @@ impl Chain {
 
     /// Verify the chain as it is now, without anchors.
     pub fn verify(&self) -> Verdict {
-        self.verifier()
-            .verify(
-                self.rows
-                    .iter()
-                    .cloned()
-                    .map(Ok::<_, std::convert::Infallible>),
-            )
-            .unwrap_or_else(|never| match never {})
+        self.verifier().verify(self.rows.iter().cloned())
     }
 
     /// Verify the chain against anchors (fails only if anchors conflict).
-    pub fn verify_with_anchors<I: IntoIterator<Item = Anchor>>(
+    pub fn verify_with_anchors(
         &self,
-        anchors: I,
+        anchors: impl IntoIterator<Item = Anchor>,
     ) -> Result<Verdict, Error> {
         let v = self.verifier().with_anchors(anchors)?;
-        Ok(v.verify(
-            self.rows
-                .iter()
-                .cloned()
-                .map(Ok::<_, std::convert::Infallible>),
-        )
-        .unwrap_or_else(|never| match never {}))
+        Ok(v.verify(self.rows.iter().cloned()))
     }
 
-    /// Write every row as JSONL (the format `tamperlog verify` reads).
-    pub fn export_jsonl<W: Write>(&self, out: &mut W) -> Result<(), Error> {
+    /// Write the chain as an export (format `tamperlog.export` version 1:
+    /// a header line, then one record per line). `tamperlog verify` and
+    /// [`ExportReader`](crate::ExportReader) read it.
+    pub fn export_jsonl(&self, out: &mut impl Write) -> Result<(), Error> {
+        jsonl::write_export_header(out, self.chain_id.as_str())?;
         for r in &self.rows {
-            jsonl::write_line(out, r)?;
+            jsonl::write_record(out, r)?;
         }
         out.flush()?;
         Ok(())
@@ -157,25 +139,39 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::{Action, Actor};
     use crate::verify::BreakReason;
     use serde_json::json;
 
     fn keyed() -> Chain {
-        Chain::new("c", KeyRing::new().with_key(1, vec![3; 32]).unwrap())
+        Chain::new(
+            ChainId::new("c").unwrap(),
+            KeyRing::new().with_key(1, vec![3; 32]).unwrap(),
+        )
+    }
+
+    fn add(c: &mut Chain, payload: serde_json::Value) {
+        let e = c
+            .event(EventType::new("item.added").unwrap())
+            .actor(Actor::new("user").unwrap())
+            .action(Action::new("add").unwrap())
+            .payload(payload)
+            .build()
+            .unwrap();
+        c.append(&e).unwrap();
     }
 
     #[test]
     fn appends_link_and_verify() {
         let mut c = keyed();
         for i in 0..4 {
-            c.record("item.added", "user", "add", json!({ "i": i }))
-                .unwrap();
+            add(&mut c, json!({ "i": i }));
         }
         assert_eq!(c.records().len(), 4);
-        assert_eq!(c.records()[3].row_id, 4);
+        assert_eq!(c.records()[3].row_id(), 4);
         assert_eq!(
-            c.records()[3].prev_hash.as_deref(),
-            Some(c.records()[2].event_hash.as_str())
+            c.records()[3].prev_hash(),
+            Some(c.records()[2].event_hash())
         );
         assert!(matches!(c.verify(), Verdict::Ok { checked: 4, .. }));
         assert!(c.verify_with_anchors(c.anchor()).unwrap().is_ok());
@@ -184,18 +180,18 @@ mod tests {
     #[test]
     fn rejects_foreign_events() {
         let mut c = keyed();
-        let e = Event::now("other", "item.added", "user", "add", json!({}));
+        let e = crate::record::tests::event("other", 1);
         assert!(c.append(&e).is_err());
     }
 
     #[test]
     fn rotation_keeps_old_rows_valid() {
         let mut c = keyed();
-        c.record("a.b", "user", "x", json!({})).unwrap();
+        add(&mut c, json!({}));
         assert!(c.rotate_key(1, vec![4; 32]).is_err());
         c.rotate_key(2, vec![4; 32]).unwrap();
-        c.record("a.b", "user", "x", json!({})).unwrap();
-        let epochs: Vec<u32> = c.records().iter().map(|r| r.key_epoch).collect();
+        add(&mut c, json!({}));
+        let epochs: Vec<u32> = c.records().iter().map(|r| r.key_epoch()).collect();
         assert_eq!(epochs, vec![1, 2]);
         assert!(c.verify().is_ok());
     }
@@ -203,18 +199,9 @@ mod tests {
     #[test]
     fn keyed_chain_rejects_unkeyed_rows() {
         let c = keyed();
-        let mut legacy = Chain::new("c", KeyRing::new());
-        legacy.record("a.b", "user", "x", json!({})).unwrap();
-        let v = c
-            .verifier()
-            .verify(
-                legacy
-                    .records()
-                    .iter()
-                    .cloned()
-                    .map(Ok::<_, std::convert::Infallible>),
-            )
-            .unwrap();
+        let mut legacy = Chain::new(ChainId::new("c").unwrap(), KeyRing::new());
+        add(&mut legacy, json!({}));
+        let v = c.verifier().verify(legacy.records().iter().cloned());
         assert_eq!(
             v,
             Verdict::Broken {
@@ -222,5 +209,18 @@ mod tests {
                 reason: BreakReason::EpochBelowMinimum
             }
         );
+    }
+
+    #[test]
+    fn export_round_trips_through_reader() {
+        let mut c = keyed();
+        add(&mut c, json!({ "a": 1 }));
+        add(&mut c, json!({ "a": 2 }));
+        let mut buf = Vec::new();
+        c.export_jsonl(&mut buf).unwrap();
+        let reader = crate::ExportReader::new(buf.as_slice()).unwrap();
+        assert_eq!(reader.chain_id().as_str(), "c");
+        let rows: Vec<Record> = reader.map(Result::unwrap).collect();
+        assert_eq!(rows, c.records());
     }
 }
