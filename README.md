@@ -1,6 +1,8 @@
 # tamperlog
 
 [![CI](https://github.com/satyakwok/tamperlog/actions/workflows/ci.yml/badge.svg)](https://github.com/satyakwok/tamperlog/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/tamperlog.svg)](https://crates.io/crates/tamperlog)
+[![docs.rs](https://img.shields.io/docsrs/tamperlog)](https://docs.rs/tamperlog)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 A tamper-evident audit log for Postgres, honest about what it cannot detect.
