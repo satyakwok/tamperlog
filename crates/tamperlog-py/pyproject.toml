@@ -3,7 +3,7 @@ requires = ["maturin>=1.7,<2"]
 build-backend = "maturin"
 
 [project]
-name = "tamperlog"
+name = "tamperlog-py"
 version = "0.1.0"
 description = "Tamper-evident audit log: keyed hash chains and offline verification."
 readme = "README.md"
