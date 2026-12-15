@@ -2,3 +2,6 @@
 *.jsonl
 !crates/tamperlog/tests/vectors/**/*.jsonl
 .demo-bin/
+__pycache__/
+.pytest_cache/
+*.so

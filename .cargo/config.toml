@@ -1,0 +1,4 @@
+# The Python module links against the interpreter that imports it, not
+# against libpython, so the workspace builds without Python headers.
+[env]
+PYO3_BUILD_EXTENSION_MODULE = "1"

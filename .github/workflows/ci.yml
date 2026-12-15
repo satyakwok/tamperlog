@@ -51,6 +51,20 @@ jobs:
       # vector and agree with the CLI on every case.
       - run: python3 -I tools/verify.py vectors crates/tamperlog/tests/vectors --cli target/debug/tamperlog
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "maturin>=1.7,<2" pytest
+      - run: maturin build --release -m crates/tamperlog-py/Cargo.toml
+      - run: pip install target/wheels/tamperlog-*.whl
+      - run: pytest -q crates/tamperlog-py/tests
+
   docker:
     runs-on: ubuntu-latest
     steps:

@@ -45,6 +45,9 @@ the project uses Semantic Versioning.
   `Idempotency-Key`), paging, tip, anchoring, verifying and exporting
   chains. Bearer token required, limits on body size, batch size and
   request time; OpenAPI description, Dockerfile and compose file.
+- Python package (`crates/tamperlog-py`, PyO3 and maturin, one abi3 wheel
+  for Python 3.9 and newer): `KeyRing`, `Chain` and `verify_export`, tested
+  with the shared vectors.
 - Shared verification vectors (`tests/vectors/verify/`): exports, anchors and
   the expected `verify --json` output for every verdict and reason.
 - Payloads are stored exactly as given. Secret redaction (the rules of the

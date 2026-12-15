@@ -1,0 +1,26 @@
+[package]
+name = "tamperlog-py"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Python bindings for tamperlog: keyed hash chains and offline verification."
+license.workspace = true
+readme = "README.md"
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "_tamperlog"
+crate-type = ["cdylib"]
+# The module links against the Python that loads it; test it with pytest.
+test = false
+doctest = false
+
+[dependencies]
+tamperlog = { path = "../tamperlog" }
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
