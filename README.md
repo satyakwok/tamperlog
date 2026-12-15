@@ -11,6 +11,20 @@ A tamper-evident audit log for Postgres, honest about what it cannot detect.
 - **Streaming verify.** Constant memory over any iterator or paginated query, with a precise `Verdict`.
 - **Offline CLI.** `tamperlog verify` checks a JSONL export with no database.
 
+```text
+$ # change "amount" from 990 to 99 in row 3 of the export
+$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --min-epoch 1
+BROKEN at row 3: payload hash mismatch
+$ # delete rows 4 and 5 instead
+$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --min-epoch 1
+TRUNCATED: anchored row 5 (hash efd74a9f...a1f9b9) is missing
+```
+
+## Why tamperlog
+
+pgaudit and audit triggers record what happened, but they cannot prove the record was not changed afterwards.
+tamperlog makes every edit, deletion or reordering of stored rows detectable, and says exactly which row and why.
+
 ## Install
 
 ```sh
@@ -23,24 +37,32 @@ cargo add tamperlog
 ## Quickstart
 
 ```rust
-use tamperlog::{record::seal, *};
+use tamperlog::{Chain, KeyRing};
 
 let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
-let mut rows: Vec<Record> = Vec::new();
-for i in 0..3 {
-    let e = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "n": i }));
-    let prev = rows.last().map(|r| r.event_hash.clone());
-    rows.push(seal(&e, i + 1, prev.as_deref(), &keys)?);
-}
-let sink = FileSink::new(std::env::temp_dir().join("anchors.jsonl"));
-sink.write(&Anchor::for_record(&rows[2]))?;
-let v = Verifier::new("billing", keys).min_epoch(1).with_anchors(anchor::read_anchors(sink.path())?)?;
-let verdict = v.verify(rows.into_iter().map(Ok::<_, std::convert::Infallible>))?;
-assert!(matches!(verdict, Verdict::Ok { checked: 3, .. }));
-println!("{verdict}"); // OK: 3 rows, last hash ...
+let mut chain = Chain::new("billing", keys);
+chain.record("invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }))?;
+chain.record("invoice.refunded", "admin", "refund", serde_json::json!({ "invoice": 42 }))?;
+println!("{}", chain.verify()); // OK: 2 rows, last hash 9c1f...
 ```
 
-With `postgres`, `PgStore::append`, `PgStore::anchor` and `PgStore::verify` do the same against a table.
+`Chain` tracks row ids and previous hashes; `record::seal` is the low-level building block.
+
+## Postgres
+
+```rust
+use std::sync::Arc;
+use tamperlog::{anchor::read_anchors, pg::*, *};
+
+let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
+let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
+let store = PgStore::new(pool, keys).with_sinks(vec![Arc::new(FileSink::new("anchors.jsonl"))]);
+store.migrate().await?;
+let event = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }));
+store.append(&event).await?;
+store.anchor("billing").await?; // writes the tip to every sink
+println!("{}", store.verify("billing", read_anchors("anchors.jsonl")?).await?);
+```
 
 ## What it does not detect
 
@@ -66,6 +88,7 @@ Exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or inpu
 
 - `#![forbid(unsafe_code)]` in the library and the CLI.
 - Cryptography comes from RustCrypto (`sha2`, `hmac`); nothing is hand-rolled.
+- SHA-256 / HMAC-SHA256: NIST-approved, verifiable in SQL with Postgres `sha256()` (HMAC via pgcrypto `hmac()`).
 - Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
 
 ## License

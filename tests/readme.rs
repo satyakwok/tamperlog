@@ -1,30 +1,48 @@
-//! README.md must show exactly the code of examples/quickstart.rs.
+//! README.md must show exactly the marked code of each example.
+
+fn readme_block(example: &str) -> String {
+    let src = std::fs::read_to_string(format!("{}/examples/{example}", env!("CARGO_MANIFEST_DIR")))
+        .unwrap();
+    let mut regions = Vec::new();
+    let mut current: Option<Vec<&str>> = None;
+    for line in src.lines() {
+        match line.trim() {
+            "// readme-begin" => current = Some(Vec::new()),
+            "// readme-end" => regions.push(dedent(&current.take().unwrap())),
+            _ => {
+                if let Some(c) = current.as_mut() {
+                    c.push(line);
+                }
+            }
+        }
+    }
+    assert!(!regions.is_empty(), "{example} has no readme markers");
+    format!("```rust\n{}\n```", regions.join("\n\n"))
+}
+
+fn dedent(lines: &[&str]) -> String {
+    let indent = lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    lines
+        .iter()
+        .map(|l| l.get(indent..).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 #[test]
-fn readme_example_matches_quickstart() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    let ex = std::fs::read_to_string(format!("{root}/examples/quickstart.rs")).unwrap();
-    let readme = std::fs::read_to_string(format!("{root}/README.md")).unwrap();
-    let (head, rest) = ex.split_once("#[rustfmt::skip]\n").unwrap();
-    let preamble: Vec<&str> = head.lines().filter(|l| !l.starts_with("//!")).collect();
-    let preamble = preamble.join("\n");
-    let body = rest.split_once('\n').unwrap().1;
-    let body = body
-        .split_once("    // README example ends here.")
-        .unwrap()
-        .0;
-    let body: Vec<&str> = body
-        .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
-        .collect();
-    let want = format!("```rust\n{}\n\n{}\n```", preamble.trim(), body.join("\n"));
-    assert!(
-        readme.contains(&want),
-        "README example differs from quickstart.rs:\n{want}"
-    );
-    assert_eq!(
-        want.lines().count() - 2,
-        15,
-        "README example should be 15 lines:\n{want}"
-    );
+fn readme_examples_match_example_files() {
+    let readme =
+        std::fs::read_to_string(format!("{}/README.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for ex in ["quickstart.rs", "postgres.rs"] {
+        let want = readme_block(ex);
+        assert!(
+            readme.contains(&want),
+            "README differs from examples/{ex}; expected:\n{want}"
+        );
+    }
 }
