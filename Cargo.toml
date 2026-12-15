@@ -13,6 +13,7 @@ documentation = "https://docs.rs/tamperlog"
 keywords = ["audit", "tamper-evident", "hash-chain", "postgres", "hmac"]
 categories = ["cryptography", "database", "command-line-utilities"]
 publish = false
+exclude = ["assets/", ".github/", "fuzz/", ".demo-bin/"]
 
 [features]
 default = []

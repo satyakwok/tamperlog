@@ -5,19 +5,30 @@
 
 A tamper-evident audit log for Postgres, honest about what it cannot detect.
 
+## What is tamperlog?
+
+Think of a receipt book where every new page carries a fingerprint of the page before it.
+If someone changes an old page, its fingerprint no longer matches the one written on the next page, so you can see exactly where the book was changed.
+A copy of the newest fingerprint is kept somewhere else, so tearing out the last pages is noticed too.
+tamperlog keeps your audit log in exactly this way, inside Postgres or in memory.
+
+<p align="center"><img src="https://raw.githubusercontent.com/satyakwok/tamperlog/main/assets/how-it-works.svg" alt="Five linked rows: editing row 3 breaks the chain at row 3; deleting rows 4 and 5 is caught by an anchor kept outside the database" width="640"></p>
+
 - **Tamper-evident.** Every row carries the hash of the row before it; editing, deleting (oldest rows included) or reordering a row breaks the chain at that row.
 - **Keyed.** HMAC-SHA256 with per-row key epochs, so keys rotate without rewriting history. A keyed verifier rejects unkeyed (epoch 0) rows unless you opt in for legacy chains.
 - **Anchored.** Tip anchors name a committed row and live outside the database, so deleting the newest rows is caught.
 - **Streaming verify.** Memory stays constant in the chain length, over any iterator or paginated query, with a precise `Verdict`.
 - **Offline CLI.** `tamperlog verify` checks an export with no database; stable exit codes and `--json` output.
 
+<p align="center"><img src="https://raw.githubusercontent.com/satyakwok/tamperlog/main/assets/demo.gif" alt="Terminal demo: tamperlog verify reports OK, then BROKEN at row 3 after an edit, then TRUNCATED after the last rows are deleted" width="800"></p>
+
 ```text
-$ # change "amount" from 990 to 99 in row 3 of the export
 $ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
+OK: 5 rows, last hash dd692586...a1803e
+$ sed -i '4s/:990/:99/' chain.jsonl    # change the amount in row 3
 BROKEN at row 3: payload hash mismatch
-$ # delete rows 4 and 5 instead
-$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
-TRUNCATED: anchored row 5 (hash efd74a9f...a1f9b9) is missing
+$ sed -i '5,6d' chain.jsonl            # or delete rows 4 and 5
+TRUNCATED: anchored row 5 (hash dd692586...a1803e) is missing
 ```
 
 ## Why tamperlog
