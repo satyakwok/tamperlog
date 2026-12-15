@@ -168,16 +168,26 @@ impl PgStore {
             .bind(chain_id)
             .execute(&mut *tx)
             .await?;
-        let tip = tip_in(&mut tx, chain_id).await?;
+        // If an earlier attempt's COMMIT reached the server but its reply was
+        // lost, its last row is stored under the row id it was given, even if
+        // other writers have appended since. A batch commits atomically, so
+        // finding that row with the same hash means the whole batch is in.
         let earlier = attempted.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if let (Some(t), Some(done)) = (&tip, earlier) {
-            if done
-                .last()
-                .is_some_and(|l| l.row_id == t.row_id && l.event_hash == t.event_hash)
-            {
-                return Ok(done);
+        if let Some(done) = earlier {
+            if let Some(last) = done.last() {
+                let stored: Option<String> = sqlx::query_scalar(
+                    "SELECT event_hash FROM tamperlog_events WHERE chain_id = $1 AND row_id = $2",
+                )
+                .bind(chain_id)
+                .bind(to_i64(last.row_id))
+                .fetch_optional(&mut *tx)
+                .await?;
+                if stored.as_deref() == Some(last.event_hash.as_str()) {
+                    return Ok(done);
+                }
             }
         }
+        let tip = tip_in(&mut tx, chain_id).await?;
         let (mut row_id, mut prev) = match tip {
             Some(t) => (t.row_id + 1, Some(t.event_hash)),
             None => (1, None),
@@ -558,5 +568,34 @@ mod tests {
         assert_eq!(store.tip(&id).await.unwrap().unwrap().row_id, 1);
         // A fresh append of the same event is a new row, as intended.
         assert_eq!(store.append(&e).await.unwrap().row_id, 2);
+    }
+
+    #[tokio::test]
+    async fn retry_after_lost_commit_with_a_writer_in_between() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            println!(
+                "SKIPPED retry_after_lost_commit_with_a_writer_in_between: DATABASE_URL is not set"
+            );
+            return;
+        };
+        let store = PgStore::connect(&url, KeyRing::new()).await.unwrap();
+        store.migrate().await.unwrap();
+        let chain = format!("lost-commit-race-{}", std::process::id());
+        let ours = [
+            crate::record::tests::event(&chain, 1),
+            crate::record::tests::event(&chain, 2),
+        ];
+        let attempted = std::sync::Mutex::new(None);
+        // Our attempt commits rows 1-2, but the reply is lost.
+        let first = store.append_once(&ours, &attempted).await.unwrap();
+        // Another writer appends row 3 before our retry runs.
+        let other = crate::record::tests::event(&chain, 3);
+        assert_eq!(store.append(&other).await.unwrap().row_id, 3);
+        // The retry must find rows 1-2 and not append them again as 4-5.
+        let retried = store.append_once(&ours, &attempted).await.unwrap();
+        assert_eq!(first, retried);
+        let id = ChainId::new(chain).unwrap();
+        assert_eq!(store.tip(&id).await.unwrap().unwrap().row_id, 3);
+        assert!(store.verify(&id, []).await.unwrap().is_ok());
     }
 }
