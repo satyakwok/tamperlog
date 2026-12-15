@@ -553,6 +553,11 @@ async fn get_verify(
         })?,
         _ => Vec::new(),
     };
+    // Anchors for other chains in the file are not used for this chain.
+    let used = anchors
+        .iter()
+        .filter(|a| a.chain_id() == chain.as_str())
+        .count();
     let report = match state.store.verify(&chain, anchors).await {
         Ok(v) => VerifyReport::for_verdict(&chain, &v),
         Err(e) if e.kind() == ErrorKind::Invalid => {
@@ -566,6 +571,7 @@ async fn get_verify(
                     "chain_id": chain.as_str(),
                     "reason": "conflicting_anchors",
                     "message": format!("anchors file: {e}"),
+                    "anchors": used,
                 })
                 .to_string(),
             )
@@ -576,9 +582,18 @@ async fn get_verify(
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/json")],
-        report.to_json(),
+        with_anchor_count(report.to_json(), used),
     )
         .into_response())
+}
+
+/// Add `"anchors": <count>` as the last member of a `--json` report, keeping
+/// the order of the members before it.
+fn with_anchor_count(report: String, anchors: usize) -> String {
+    let body = report
+        .strip_suffix('}')
+        .expect("a --json report is one JSON object");
+    format!("{body},\"anchors\":{anchors}}}")
 }
 
 /// Stream the chain page by page, so memory does not grow with its length.

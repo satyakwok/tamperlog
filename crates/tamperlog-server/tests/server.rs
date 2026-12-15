@@ -390,3 +390,60 @@ async fn anchors_unreadable() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn verify_reports_anchor_count() {
+    let Some(pool) = db("verify_reports_anchor_count").await else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("tamperlog-anchor-count-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let anchors = dir.join("anchors.jsonl");
+    let _ = std::fs::remove_file(&anchors);
+    let id = chain("anchor-count");
+    let other = chain("anchor-count-other");
+    let verify = |app: Router, id: String| async move {
+        let (s, b, _) = call(&app, "GET", &format!("/v1/chains/{id}/verify"), None, &[]).await;
+        assert_eq!(s, StatusCode::OK);
+        let text = String::from_utf8(b).unwrap();
+        // The count is the last member, after the --json report members.
+        assert!(
+            text.contains(r#","anchors":"#) && text.ends_with('}'),
+            "{text}"
+        );
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["result"], "ok", "{v}");
+        v["anchors"].as_u64().unwrap()
+    };
+
+    // No anchors file configured.
+    let bare = app(&config(), pool.clone(), keys()).unwrap();
+    call(
+        &bare,
+        "POST",
+        &format!("/v1/chains/{id}/events"),
+        Some(event(1)),
+        &[],
+    )
+    .await;
+    assert_eq!(verify(bare, id.clone()).await, 0);
+
+    // Configured, but the file does not exist yet.
+    let c = Config {
+        anchor_file: Some(anchors.clone()),
+        ..config()
+    };
+    let app = app(&c, pool, keys()).unwrap();
+    assert_eq!(verify(app.clone(), id.clone()).await, 0);
+
+    // Two anchors for this chain, one for another chain.
+    for (chain_id, n) in [(&id, 2), (&id, 3), (&other, 1)] {
+        let base = format!("/v1/chains/{chain_id}");
+        call(&app, "POST", &format!("{base}/events"), Some(event(n)), &[]).await;
+        let (s, _, _) = call(&app, "POST", &format!("{base}/anchor"), None, &[]).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    assert_eq!(verify(app.clone(), id).await, 2);
+    assert_eq!(verify(app, other).await, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
