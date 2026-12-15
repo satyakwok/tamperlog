@@ -23,6 +23,10 @@ redact = ["dep:regex"]
 # `append_batch_in`, `from_pool`. These take sqlx types, so this feature is
 # tied to sqlx 0.8; a later sqlx gets its own feature.
 sqlx-08 = ["postgres"]
+# TLS to Postgres (sslmode=require or verify-full). Without one of these,
+# connecting to a server that requires TLS fails.
+tls-rustls = ["postgres", "sqlx/tls-rustls"]
+tls-native-tls = ["postgres", "sqlx/tls-native-tls"]
 postgres = ["dep:tokio", "dep:sqlx", "dep:reliakit-circuit", "dep:reliakit-health", "dep:reliakit-timeout", "dep:reliakit-retry", "dep:reliakit-backoff"]
 
 [dependencies]

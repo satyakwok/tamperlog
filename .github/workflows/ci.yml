@@ -36,6 +36,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace
       - run: cargo test --workspace --all-features -- --nocapture
+      # PgStore against a Postgres that accepts only TLS: it connects with
+      # either TLS feature and fails without one. SKIPPED would mean no test ran.
+      - name: TLS
+        run: |
+          echo "TLS_DATABASE_URL=$(crates/tamperlog/tests/tls-postgres.sh)" >> "$GITHUB_ENV"
+      - name: TLS tests
+        run: |
+          for features in postgres tls-rustls tls-native-tls; do
+            TAMPERLOG_TEST_NO_TLS=1 cargo test -p tamperlog --features "$features" --test pg_tls -- --nocapture | tee tls.log
+            if grep -q SKIPPED tls.log; then exit 1; fi
+          done
 
   spec:
     runs-on: ubuntu-latest
@@ -62,7 +73,7 @@ jobs:
           python-version: "3.12"
       - run: pip install "maturin>=1.7,<2" pytest
       - run: maturin build --release -m crates/tamperlog-py/Cargo.toml
-      - run: pip install target/wheels/tamperlog-*.whl
+      - run: pip install target/wheels/tamperlog_py-*.whl
       - run: pytest -q crates/tamperlog-py/tests
 
   doc-examples:
