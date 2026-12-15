@@ -37,7 +37,7 @@ fn dedent(lines: &[&str]) -> String {
 #[test]
 fn readme_examples_match_example_files() {
     let readme =
-        std::fs::read_to_string(format!("{}/README.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        std::fs::read_to_string(format!("{}/../../README.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
     for ex in ["quickstart.rs", "postgres.rs"] {
         let want = readme_block(ex);
         assert!(

@@ -48,7 +48,7 @@ tamperlog makes every edit, deletion or reordering of stored rows detectable, an
 - `redact`: opt-in secret redaction before storing (`EventBuilder::redact_secrets`).
 - `sqlx-08`: append inside your own sqlx 0.8 transaction (`PgStore::append_in`, `append_batch_in`) and reuse your pool (`PgStore::from_pool`). Tied to sqlx 0.8.
 
-Other storage: `Record::to_json` and `Record::from_json` turn a record into one line of the export format and back, so any store that keeps strings in order can hold a chain. See `examples/custom_store.rs`.
+Other storage: `Record::to_json` and `Record::from_json` turn a record into one line of the export format and back, so any store that keeps strings in order can hold a chain. See [`crates/tamperlog/examples/custom_store.rs`](crates/tamperlog/examples/custom_store.rs).
 
 ## Quickstart
 

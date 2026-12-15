@@ -10,7 +10,7 @@ the old one, and readers keep accepting the old one.
 
 - **Hash format v1.** Canonical payload encoding, `payload_hash`, the
   `event_hash` input and its SHA-256 (epoch 0) and HMAC-SHA256 (epoch 1 and up)
-  hashing. Frozen by the test vectors in `tests/vectors/`, which must never
+  hashing. Frozen by the test vectors in `crates/tamperlog/tests/vectors/`, which must never
   change. Redaction is not part of the format: it is an opt-in writer policy
   (feature `redact`) applied before encoding, and verification never
   re-applies it, so chains written with or without it verify the same way.
@@ -24,7 +24,7 @@ the old one, and readers keep accepting the old one.
   (`Anchor::to_json`).
 - Files with an unknown format name or version are rejected with an error that
   names the version, never guessed at.
-- **Database schema.** Migrations in `migrations/` are append-only: a released
+- **Database schema.** Migrations in `crates/tamperlog/migrations/` are append-only: a released
   file never changes; changes come as new files.
 - **CLI exit codes:** 0 intact, 1 tampering evidence, 2 unknown key epoch,
   3 usage or input error.

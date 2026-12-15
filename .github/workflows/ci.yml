@@ -31,11 +31,11 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo clippy --all-targets --features postgres -- -D warnings
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test
-      - run: cargo test --all-features -- --nocapture
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features postgres -- -D warnings
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo test --workspace --all-features -- --nocapture
 
   docs:
     runs-on: ubuntu-latest
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps --all-features
+      - run: cargo doc --no-deps --workspace --all-features
         env:
           RUSTDOCFLAGS: -D warnings --cfg docsrs
 
@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85
-      - run: cargo check --all-features
+      - run: cargo check -p tamperlog --all-features
 
   public-api:
     runs-on: ubuntu-latest
@@ -92,5 +92,5 @@ jobs:
         with:
           tool: cargo-public-api@0.53.0
       # Any change to the public API must show up in this file's diff.
-      - run: cargo +nightly-2026-12-15 public-api --all-features -s > public-api.txt
+      - run: cargo +nightly-2026-12-15 public-api -p tamperlog --all-features -s > public-api.txt
       - run: git diff --exit-code public-api.txt
