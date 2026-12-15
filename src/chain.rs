@@ -1,7 +1,7 @@
 //! High-level, in-memory chain.
 //!
 //! [`Chain`] keeps row ids and previous hashes for you. Use it for tests,
-//! small logs, or to build an export; use [`crate::pg::PgStore`] for a
+//! small logs, or to build an export; use `pg::PgStore` (feature `postgres`) for a
 //! database-backed log. [`crate::record::seal`] stays available as the
 //! low-level building block.
 
