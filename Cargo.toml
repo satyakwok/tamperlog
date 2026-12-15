@@ -42,6 +42,7 @@ tokio = { version = "1", features = ["rt", "time", "sync"], optional = true }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
 
 [dev-dependencies]
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 proptest = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 
@@ -51,6 +52,15 @@ path = "src/bin/tamperlog.rs"
 
 [[example]]
 name = "postgres"
+required-features = ["postgres"]
+
+[[bench]]
+name = "core"
+harness = false
+
+[[bench]]
+name = "pg"
+harness = false
 required-features = ["postgres"]
 
 [lints.rust]
