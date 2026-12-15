@@ -161,7 +161,8 @@ paths:
       operationId: verifyChain
       summary: Verify the chain against the anchors file
       description: |
-        The body is the `tamperlog verify --json` object. Anything but
+        The body is the `tamperlog verify --json` object plus `anchors`, the
+        number of anchors for this chain that verification used. Anything but
         `"result":"ok"` is a failure. The status is 200 whatever the result.
       parameters: [{ $ref: "#/components/parameters/chain" }]
       responses:
@@ -169,7 +170,22 @@ paths:
           description: The verification report.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/VerifyReport" }
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/VerifyReport" }
+                  - type: object
+                    required: [anchors]
+                    properties:
+                      anchors:
+                        type: integer
+                        minimum: 0
+                        description: |
+                          Anchors for this chain read from
+                          `TAMPERLOG_ANCHOR_FILE` and used to verify. 0 when no
+                          file is configured or it does not exist yet: then
+                          deleted newest rows cannot be detected.
+              example:
+                { result: ok, exit_code: 0, chain_id: billing, checked: 4, last_hash: "9c1f...", anchors: 2 }
         "401": { $ref: "#/components/responses/Error" }
         "500":
           description: |

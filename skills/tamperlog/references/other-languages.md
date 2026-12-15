@@ -14,7 +14,7 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 
 - Batches: `{"events":[...]}`, up to 1000 per request, one transaction.
 - Always send `Idempotency-Key` on writes that may be retried. Same key and body: the first response is replayed. Different body: 422.
-- `GET .../verify` returns the `tamperlog verify --json` object; check `result == "ok"`.
+- `GET .../verify` returns the `tamperlog verify --json` object plus `anchors` (how many anchors it used); check `result == "ok"` and `anchors > 0`.
 - `POST .../anchor` on a schedule; copy the anchors file off the database host.
 
 ```python

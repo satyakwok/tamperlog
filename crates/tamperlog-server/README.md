@@ -42,7 +42,7 @@ curl -X POST http://127.0.0.1:8080/v1/chains/billing/events \
   -H 'Idempotency-Key: invoice-42-paid' \
   -d '{"event_type":"invoice.paid","actor":"user:7","action":"pay","payload":{"invoice":42,"amount_cents":1999}}'
 curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $TAMPERLOG_TOKEN"
-# {"result":"ok","exit_code":0,"chain_id":"billing","checked":1,"last_hash":"..."}
+# {"result":"ok","exit_code":0,"chain_id":"billing","checked":1,"last_hash":"...","anchors":0}
 ```
 
 | Route | Does |
@@ -51,7 +51,7 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 | `GET /v1/chains/{chain}/records?after=&limit=` | a page of rows (untrusted until verified) |
 | `GET /v1/chains/{chain}/tip` | the last row |
 | `POST /v1/chains/{chain}/anchor` | write the tip to the anchors file |
-| `GET /v1/chains/{chain}/verify` | the `tamperlog verify --json` report |
+| `GET /v1/chains/{chain}/verify` | the `tamperlog verify --json` report, plus `anchors`: how many anchors it used |
 | `GET /v1/chains/{chain}/export` | the chain as an export file, for `tamperlog verify` |
 | `GET /healthz` | database reachable; no token needed |
 

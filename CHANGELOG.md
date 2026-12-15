@@ -51,6 +51,8 @@ the project uses Semantic Versioning.
 - Features `tls-rustls` and `tls-native-tls` for TLS connections to Postgres.
 - `tamperlog-server`: `GET .../verify` answers 500 `anchors_unreadable` when
   the anchors file cannot be read or parsed, instead of 503 `unavailable`.
+- `tamperlog-server`: the `GET .../verify` report has `anchors`, the number
+  of anchors for the chain that verification used.
 - Documentation site at https://tamperlog.satyakwok.dev with guides, a
   cookbook, the specification, `llms.txt` and `llms-full.txt`. Every Rust
   example in it runs in CI.

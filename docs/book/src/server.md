@@ -44,8 +44,10 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 ```
 
 ```text
-{"result":"ok","exit_code":0,"chain_id":"billing","checked":1,"last_hash":"..."}
+{"result":"ok","exit_code":0,"chain_id":"billing","checked":1,"last_hash":"...","anchors":0}
 ```
+
+`anchors` counts the anchors for this chain that verification used. 0 means none: no `TAMPERLOG_ANCHOR_FILE`, no file yet, or no anchor for this chain in it. Then deleted newest rows cannot be detected, so alert on it as well as on `result`.
 
 | Route | Does |
 |---|---|
@@ -53,7 +55,7 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 | `GET /v1/chains/{chain}/records?after=&limit=` | a page of rows, untrusted until verified |
 | `GET /v1/chains/{chain}/tip` | the newest row |
 | `POST /v1/chains/{chain}/anchor` | write the tip to the anchors file |
-| `GET /v1/chains/{chain}/verify` | the `tamperlog verify --json` report |
+| `GET /v1/chains/{chain}/verify` | the `tamperlog verify --json` report, plus `anchors`: how many anchors it used |
 | `GET /v1/chains/{chain}/export` | the chain as an export file |
 | `GET /healthz` | database reachable; no token needed |
 
