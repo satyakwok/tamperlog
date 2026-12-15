@@ -104,4 +104,21 @@ Rows read this way are untrusted until a verifier returns `Ok` for them.
 | `anchor_write_timeout(d)` | 2 s per sink write |
 | `anchor_failure_threshold(n)`, `anchor_cooldown(d)` | a sink is skipped after 3 failures, for 30 s |
 
-PostgreSQL 14 or newer. Add `?sslmode=verify-full` to the URL for TLS.
+PostgreSQL 14 or newer.
+
+## TLS
+
+Enable one TLS feature and say what you require in the URL:
+
+```sh
+cargo add tamperlog --features postgres,tls-rustls     # or tls-native-tls (uses OpenSSL on Linux)
+export DATABASE_URL="postgres://app:secret@db.internal:5432/app?sslmode=verify-full"
+```
+
+| Feature | TLS library | Root certificates |
+|---|---|---|
+| `tls-rustls` | rustls (ring) | built-in Mozilla roots (webpki-roots) |
+| `tls-native-tls` | the platform's: OpenSSL, Secure Transport, SChannel | the system store |
+
+- `sslmode=require` encrypts but does not check the server certificate. `verify-full` also checks the certificate and host name; use it outside a private network. Add `&sslrootcert=/path/ca.pem` for a private CA.
+- Without a TLS feature, a server that requires TLS refuses the connection, and the error says "SQLx was built without TLS support". With the default `sslmode=prefer`, a server that also accepts plain connections gets an unencrypted one, without an error.
