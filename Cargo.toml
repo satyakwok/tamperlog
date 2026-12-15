@@ -8,12 +8,11 @@ description = "Postgres-native, honest tamper-evident audit log: hash chains, ke
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/satyakwok/tamperlog"
-homepage = "https://github.com/satyakwok/tamperlog"
 documentation = "https://docs.rs/tamperlog"
 keywords = ["audit", "tamper-evident", "hash-chain", "postgres", "hmac"]
 categories = ["cryptography", "database", "command-line-utilities"]
 publish = false
-exclude = ["assets/", ".github/", "fuzz/", ".demo-bin/"]
+exclude = ["assets/", ".github/", "fuzz/", ".demo-bin/", "public-api.txt"]
 
 [features]
 default = []
@@ -67,5 +66,10 @@ harness = false
 required-features = ["postgres"]
 
 [lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
 unsafe_code = "forbid"
 missing_docs = "warn"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
