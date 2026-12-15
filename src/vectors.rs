@@ -5,6 +5,11 @@
 //! `tests/vectors/parity_ts_*.json` were produced by the TypeScript writer
 //! that defined format v1. Both are checked in and must never change: a
 //! failure here means existing chains would stop verifying.
+//!
+//! Redaction is an opt-in writer policy, not part of the format. The vectors
+//! that exercise it (`"redact": true` in `v1_inputs.json`, every vector of the
+//! TypeScript writer, which always redacted) seal with `redact_secrets` and
+//! run with the `redact` feature. The others also run without it.
 
 use crate::ids::{Action, Actor, ChainId, EventTime, EventType};
 use crate::keys::KeyRing;
@@ -16,7 +21,7 @@ fn load(name: &str) -> Vec<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn seal_vector(v: &Value, chain_key: &str, actor_key: &str) -> Record {
+fn seal_vector(v: &Value, chain_key: &str, actor_key: &str, redact: bool) -> Record {
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let meta = |k: &str| {
         v.get("meta")
@@ -44,6 +49,7 @@ fn seal_vector(v: &Value, chain_key: &str, actor_key: &str) -> Record {
     .payload(v["payload"].clone())
     .build()
     .unwrap();
+    let event = Event { redact, ..event };
     let keys = match (
         v.get("key_epoch").and_then(Value::as_u64),
         v.get("key_hex").and_then(Value::as_str),
@@ -79,7 +85,11 @@ fn v1_vectors_are_frozen() {
     for (input, want) in inputs.iter().zip(&expected) {
         let name = input["name"].as_str().unwrap();
         assert_eq!(want["name"], input["name"]);
-        let mut got = outputs(&seal_vector(input, "chain_id", "actor"));
+        let redact = input["redact"].as_bool().unwrap_or(false);
+        if redact && !cfg!(feature = "redact") {
+            continue;
+        }
+        let mut got = outputs(&seal_vector(input, "chain_id", "actor", redact));
         got["name"] = json!(name);
         assert_eq!(&got, want, "vector {name}");
     }
@@ -94,7 +104,13 @@ fn epoch0_matches_typescript_writer() {
     for (input, want) in inputs.iter().zip(&expected) {
         let name = input["name"].as_str().unwrap();
         assert_eq!(want["name"], input["name"]);
-        let r = seal_vector(input, "workspaceId", "actorType");
+        // The TypeScript writer always redacted. Without the feature, only
+        // the vectors with nothing to redact can be checked.
+        let redact = cfg!(feature = "redact");
+        if !redact && name.contains("redact") {
+            continue;
+        }
+        let r = seal_vector(input, "workspaceId", "actorType", redact);
         assert_eq!(r.key_epoch, 0);
         assert_eq!(
             r.payload_canonical,

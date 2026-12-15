@@ -3,7 +3,7 @@
 use crate::canonical;
 use crate::error::Error;
 use crate::ids::{
-    Action, Actor, ChainId, EventTime, EventType, valid_chain_id, valid_event_time,
+    Action, Actor, ChainId, EventTime, EventType, valid_actor, valid_chain_id, valid_event_time,
     valid_event_type, valid_word,
 };
 use crate::keys::{KeyRing, hash_input};
@@ -36,6 +36,7 @@ pub struct Event {
     pub(crate) action: Action,
     pub(crate) time: EventTime,
     pub(crate) payload: Value,
+    pub(crate) redact: bool,
 }
 
 impl Event {
@@ -49,6 +50,7 @@ impl Event {
             action: None,
             time: None,
             payload: Ok(Value::Object(serde_json::Map::new())),
+            redact: false,
         }
     }
 
@@ -88,6 +90,7 @@ pub struct EventBuilder {
     action: Option<Action>,
     time: Option<EventTime>,
     payload: Result<Value, String>,
+    redact: bool,
 }
 
 impl EventBuilder {
@@ -109,10 +112,29 @@ impl EventBuilder {
         self
     }
 
-    /// The payload: any value that serializes to JSON. It is redacted and
-    /// canonicalized when the event is sealed. Floats are not allowed.
+    /// The payload: any value that serializes to JSON. It is stored exactly
+    /// as given (canonicalized, see the README's payload rules). Floats are
+    /// not allowed.
     pub fn payload(mut self, payload: impl Serialize) -> Self {
         self.payload = serde_json::to_value(payload).map_err(|e| e.to_string());
+        self
+    }
+
+    /// Opt in to secret redaction before the payload is stored (feature
+    /// `redact`). Applies the v1 rules of the original TypeScript writer:
+    /// an object member whose key contains `api_key`, `secret`, `token`,
+    /// `password`, `authorization`, `bearer`, `cookie`, `private_key`,
+    /// `mnemonic` or `seed_phrase` (any case), and any string containing an
+    /// `sk-` key, a bot token or a PEM private key header, becomes
+    /// `"[REDACTED]"`.
+    ///
+    /// The rules match inside words, so harmless values such as
+    /// `tokens_used` or `cookie_consent` are hidden too. Redaction is a writer
+    /// policy: verification never re-applies it. It is best effort, not a
+    /// guarantee that no secret is stored.
+    #[cfg(feature = "redact")]
+    pub fn redact_secrets(mut self) -> Self {
+        self.redact = true;
         self
     }
 
@@ -135,6 +157,7 @@ impl EventBuilder {
             action,
             time: self.time.unwrap_or_else(EventTime::now),
             payload,
+            redact: self.redact,
         })
     }
 }
@@ -216,7 +239,8 @@ impl Record {
         &self.action
     }
 
-    /// The redacted, canonical payload JSON exactly as hashed.
+    /// The canonical payload JSON exactly as hashed (redacted only if the
+    /// writer opted in).
     pub fn payload_json(&self) -> &str {
         &self.payload_canonical
     }
@@ -258,7 +282,7 @@ impl Record {
         ValidationError::empty()
             .require_field(valid_chain_id(&self.chain_id), "chain_id", "invalid")
             .require_field(valid_event_type(&self.event_type), "event_type", "invalid")
-            .require_field(valid_word(&self.actor_type), "actor_type", "invalid")
+            .require_field(valid_actor(&self.actor_type), "actor_type", "invalid")
             .require_field(valid_word(&self.action), "action", "invalid")
             .require_field(valid_event_time(&self.event_time), "event_time", "invalid")
             .require_field(self.row_id >= 1, "row_id", "must be 1 or higher")
@@ -292,7 +316,7 @@ pub(crate) fn seal_at(
             "row 1 has no previous hash and every later row has one",
         ));
     }
-    let payload_canonical = canonical::canonical_payload(&event.payload)?;
+    let payload_canonical = canonical::canonical_payload(&event.payload, event.redact)?;
     let payload_hash = canonical::payload_hash(&payload_canonical);
     let epoch = keys.current_epoch();
     let input = hash_input(

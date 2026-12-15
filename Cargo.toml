@@ -17,6 +17,8 @@ exclude = ["assets/", ".github/", "fuzz/", ".demo-bin/"]
 
 [features]
 default = []
+# Opt-in v1 secret redaction (`EventBuilder::redact_secrets`).
+redact = ["dep:regex"]
 # Postgres storage: migration, locked append, paginated verify, export,
 # time-bounded and circuit-broken anchor sinks, health report.
 postgres = ["dep:tokio", "dep:sqlx", "dep:reliakit-circuit", "dep:reliakit-health", "dep:reliakit-timeout", "dep:reliakit-retry", "dep:reliakit-backoff"]
@@ -28,7 +30,7 @@ sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
 zeroize = "1"
-regex = "1"
+regex = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 reliakit-secret = "1"
 reliakit-validate = "1"
