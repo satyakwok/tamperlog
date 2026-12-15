@@ -1,0 +1,48 @@
+[package]
+name = "tamperlog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Postgres-native, honest tamper-evident audit log: hash chains, keyed epochs, tip anchors, offline verification."
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["audit", "tamper-evident", "hash-chain", "postgres", "hmac"]
+categories = ["cryptography", "database"]
+publish = false
+
+[features]
+default = []
+# Async anchoring with per-sink circuit breakers and a shared time budget.
+anchorer = ["dep:tokio"]
+# Postgres storage: migration, locked append, paginated verify, export.
+postgres = ["anchorer", "dep:sqlx"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+reliakit-secret = "1"
+reliakit-validate = "1"
+reliakit-json = "1.2"
+reliakit-health = "1"
+reliakit-timeout = "1"
+reliakit-circuit = "1.1"
+reliakit-retry = "1.1"
+reliakit-backoff = "1.1"
+tokio = { version = "1", features = ["rt", "time", "sync"], optional = true }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+
+[[bin]]
+name = "tamperlog"
+path = "src/bin/tamperlog.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
