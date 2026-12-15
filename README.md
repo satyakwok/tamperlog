@@ -152,6 +152,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 ## Stability
 
 The hash format, export and anchor file formats, CLI exit codes and `--json` output are covered by semver; see [STABILITY.md](STABILITY.md).
+[SPEC.md](SPEC.md) defines them precisely enough to write a verifier in another language; [`tools/verify.py`](tools/verify.py) is one, in Python with only the standard library.
 
 ## License
 

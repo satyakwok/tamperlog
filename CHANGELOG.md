@@ -35,6 +35,11 @@ the project uses Semantic Versioning.
   `PgStoreBuilder::build_with_pool` reuse an existing pool.
 - `PgStore::records` reads a page of rows after a row id.
 - `tamperlog --help` and `-h` exit 0; `tamperlog --version`.
+- `SPEC.md`: hash format, file formats and the verification algorithm with
+  every verdict. `tools/verify.py` implements it in Python (standard library
+  only) and is checked against every vector and the CLI.
+- Shared verification vectors (`tests/vectors/verify/`): exports, anchors and
+  the expected `verify --json` output for every verdict and reason.
 - Payloads are stored exactly as given. Secret redaction (the rules of the
   original TypeScript writer) is opt-in: `EventBuilder::redact_secrets`,
   feature `redact`.

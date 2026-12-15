@@ -1,0 +1,522 @@
+[
+  {
+    "anchors": "ok_keyed.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "checked": 5,
+      "exit_code": 0,
+      "last_hash": "217a1452bad2dcfd9107ddd78070f8a85ddb3b62adf6f847f9ff6f787880a0bc",
+      "result": "ok"
+    },
+    "export": "ok_keyed.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "ok_keyed"
+  },
+  {
+    "anchors": "ok_key_rotation.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "checked": 5,
+      "exit_code": 0,
+      "last_hash": "43dfe2069b05221b4dcb54ff393162c54b99e1f17ce98264734fbad3c3e35e40",
+      "result": "ok"
+    },
+    "export": "ok_key_rotation.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707,2:0909090909090909090909090909090909090909090909090909090909090909",
+    "min_epoch": null,
+    "name": "ok_key_rotation"
+  },
+  {
+    "anchors": "ok_legacy_epoch0.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "legacy",
+      "checked": 3,
+      "exit_code": 0,
+      "last_hash": "3e97a965dff3a88a24ba75f4585c8b616820e841feb403f9ba440b38d85bf0e0",
+      "result": "ok"
+    },
+    "export": "ok_legacy_epoch0.export.jsonl",
+    "keys": null,
+    "min_epoch": null,
+    "name": "ok_legacy_epoch0"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "checked": 0,
+      "exit_code": 0,
+      "last_hash": null,
+      "result": "ok"
+    },
+    "export": "ok_empty.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "ok_empty"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "checked": 3,
+      "exit_code": 0,
+      "last_hash": "543d017ea65f76ebd528fb868ecb9fe1d71fdc7822a40501b050adf04d97593a",
+      "result": "ok"
+    },
+    "export": "ok_tail_deleted_without_anchors.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "ok_tail_deleted_without_anchors"
+  },
+  {
+    "anchors": "ok_older_anchor.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "checked": 5,
+      "exit_code": 0,
+      "last_hash": "217a1452bad2dcfd9107ddd78070f8a85ddb3b62adf6f847f9ff6f787880a0bc",
+      "result": "ok"
+    },
+    "export": "ok_older_anchor.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "ok_older_anchor"
+  },
+  {
+    "anchors": "broken_payload_edited.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "payload hash mismatch",
+      "reason": "payload_hash_mismatch",
+      "result": "broken",
+      "row_id": 3
+    },
+    "export": "broken_payload_edited.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_payload_edited"
+  },
+  {
+    "anchors": "broken_payload_and_hash_recomputed.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "event hash mismatch (edited row or wrong key)",
+      "reason": "event_hash_mismatch",
+      "result": "broken",
+      "row_id": 3
+    },
+    "export": "broken_payload_and_hash_recomputed.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_payload_and_hash_recomputed"
+  },
+  {
+    "anchors": "broken_metadata_edited.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "event hash mismatch (edited row or wrong key)",
+      "reason": "event_hash_mismatch",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_metadata_edited.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_metadata_edited"
+  },
+  {
+    "anchors": "broken_middle_row_deleted.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "expected row 3 next",
+      "reason": "seq_gap",
+      "result": "broken",
+      "row_id": 4
+    },
+    "export": "broken_middle_row_deleted.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_middle_row_deleted"
+  },
+  {
+    "anchors": "broken_oldest_row_deleted.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "expected row 1 next",
+      "reason": "seq_gap",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_oldest_row_deleted.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_oldest_row_deleted"
+  },
+  {
+    "anchors": "broken_rows_reordered.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "expected row 2 next",
+      "reason": "seq_gap",
+      "result": "broken",
+      "row_id": 3
+    },
+    "export": "broken_rows_reordered.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_rows_reordered"
+  },
+  {
+    "anchors": "broken_prev_hash.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "previous hash does not link",
+      "reason": "prev_hash_mismatch",
+      "result": "broken",
+      "row_id": 3
+    },
+    "export": "broken_prev_hash.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_prev_hash"
+  },
+  {
+    "anchors": "broken_genesis_has_prev.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "row 1 has a previous hash",
+      "reason": "genesis_has_prev",
+      "result": "broken",
+      "row_id": 1
+    },
+    "export": "broken_genesis_has_prev.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_genesis_has_prev"
+  },
+  {
+    "anchors": "broken_row_from_other_chain.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "row belongs to another chain",
+      "reason": "chain_id_mismatch",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_row_from_other_chain.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_row_from_other_chain"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "key epoch went backwards",
+      "reason": "epoch_regression",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_epoch_regression.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707,2:0909090909090909090909090909090909090909090909090909090909090909",
+    "min_epoch": null,
+    "name": "broken_epoch_regression"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "legacy",
+      "exit_code": 1,
+      "message": "key epoch below the required minimum",
+      "reason": "epoch_below_minimum",
+      "result": "broken",
+      "row_id": 1
+    },
+    "export": "broken_unkeyed_rows_with_keys.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_unkeyed_rows_with_keys"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "key epoch below the required minimum",
+      "reason": "epoch_below_minimum",
+      "result": "broken",
+      "row_id": 1
+    },
+    "export": "broken_epoch_below_min_epoch.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707,2:0909090909090909090909090909090909090909090909090909090909090909",
+    "min_epoch": 2,
+    "name": "broken_epoch_below_min_epoch"
+  },
+  {
+    "anchors": "broken_wrong_key.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "event hash mismatch (edited row or wrong key)",
+      "reason": "event_hash_mismatch",
+      "result": "broken",
+      "row_id": 1
+    },
+    "export": "broken_wrong_key.export.jsonl",
+    "keys": "1:0909090909090909090909090909090909090909090909090909090909090909",
+    "min_epoch": null,
+    "name": "broken_wrong_key"
+  },
+  {
+    "anchors": "broken_anchor_mismatch.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "anchored row has a different hash",
+      "reason": "anchor_mismatch",
+      "result": "broken",
+      "row_id": 3
+    },
+    "export": "broken_anchor_mismatch.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_anchor_mismatch"
+  },
+  {
+    "anchors": "broken_invalid_record.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "invalid record: event_hash: must be 64 lowercase hex chars",
+      "reason": "invalid_record",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_invalid_record.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_invalid_record"
+  },
+  {
+    "anchors": "broken_stops_before_bad_line.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "event hash mismatch (edited row or wrong key)",
+      "reason": "event_hash_mismatch",
+      "result": "broken",
+      "row_id": 2
+    },
+    "export": "broken_stops_before_bad_line.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "broken_stops_before_bad_line"
+  },
+  {
+    "anchors": "truncated_tail_deleted.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "event_hash": "217a1452bad2dcfd9107ddd78070f8a85ddb3b62adf6f847f9ff6f787880a0bc",
+      "exit_code": 1,
+      "result": "truncated",
+      "row_id": 5
+    },
+    "export": "truncated_tail_deleted.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "truncated_tail_deleted"
+  },
+  {
+    "anchors": "truncated_all_rows_deleted.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "event_hash": "217a1452bad2dcfd9107ddd78070f8a85ddb3b62adf6f847f9ff6f787880a0bc",
+      "exit_code": 1,
+      "result": "truncated",
+      "row_id": 5
+    },
+    "export": "truncated_all_rows_deleted.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "truncated_all_rows_deleted"
+  },
+  {
+    "anchors": "key_epoch_unknown.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "epoch": 2,
+      "exit_code": 2,
+      "result": "key_epoch_unknown",
+      "row_id": 4
+    },
+    "export": "key_epoch_unknown.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "key_epoch_unknown"
+  },
+  {
+    "anchors": "cli_chain_id_mismatch.anchors.jsonl",
+    "chain": "orders",
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "the export is for chain \"payments\", not \"orders\"",
+      "reason": "chain_id_mismatch",
+      "result": "broken"
+    },
+    "export": "cli_chain_id_mismatch.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "cli_chain_id_mismatch"
+  },
+  {
+    "anchors": "cli_no_anchor_for_chain.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "none of the 1 anchors names chain \"payments\"; the input may be a different chain",
+      "reason": "no_anchor_for_chain",
+      "result": "broken"
+    },
+    "export": "cli_no_anchor_for_chain.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "cli_no_anchor_for_chain"
+  },
+  {
+    "anchors": "cli_conflicting_anchors.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 1,
+      "message": "anchors file: conflicting anchors for row 3",
+      "reason": "conflicting_anchors",
+      "result": "broken"
+    },
+    "export": "cli_conflicting_anchors.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "cli_conflicting_anchors"
+  },
+  {
+    "anchors": "error_bad_json.anchors.jsonl",
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 3,
+      "message": "error_bad_json.export.jsonl: line 4: unexpected end of input at byte 7, line 1, column 8, path: $",
+      "result": "error"
+    },
+    "export": "error_bad_json.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "error_bad_json"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": null,
+      "exit_code": 3,
+      "message": "error_unknown_export_version.export.jsonl: unsupported tamperlog.export version 2 (this build reads version 1)",
+      "result": "error"
+    },
+    "export": "error_unknown_export_version.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "error_unknown_export_version"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 3,
+      "message": "error_unknown_field.export.jsonl: line 2: unknown field `note`, expected one of `v`, `chain_id`, `row_id`, `event_time`, `event_type`, `actor_type`, `action`, `payload_canonical`, `payload_hash`, `prev_hash`, `event_hash`, `key_epoch` at line 1 column 245",
+      "result": "error"
+    },
+    "export": "error_unknown_field.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "error_unknown_field"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": "payments",
+      "exit_code": 3,
+      "message": "error_float_row_id.export.jsonl: line 2: invalid type: floating point `1.0`, expected u64 at line 1 column 41",
+      "result": "error"
+    },
+    "export": "error_float_row_id.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "error_float_row_id"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": null,
+      "exit_code": 3,
+      "message": "key for epoch 1 is 2 bytes, minimum is 32",
+      "result": "error"
+    },
+    "export": "error_short_key.export.jsonl",
+    "keys": "1:0707",
+    "min_epoch": null,
+    "name": "error_short_key"
+  },
+  {
+    "anchors": null,
+    "chain": null,
+    "expected": {
+      "chain_id": null,
+      "exit_code": 3,
+      "message": "error_missing_header.export.jsonl: missing tamperlog.export header line (expected {\"format\":\"tamperlog.export\",\"version\":1,...})",
+      "result": "error"
+    },
+    "export": "error_missing_header.export.jsonl",
+    "keys": "1:0707070707070707070707070707070707070707070707070707070707070707",
+    "min_epoch": null,
+    "name": "error_missing_header"
+  }
+]

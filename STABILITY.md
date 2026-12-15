@@ -5,6 +5,8 @@ bumps the minor version (0.1 to 0.2); after 1.0, the major version.
 
 ## Stable
 
+[SPEC.md](SPEC.md) is the reference for everything in this section.
+
 These never change within a format version. A new version is added next to
 the old one, and readers keep accepting the old one.
 

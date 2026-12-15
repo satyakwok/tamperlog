@@ -1,0 +1,3 @@
+{"format":"tamperlog.anchors","version":1}
+{"anchored_at":"2026-05-01T10:00:00.000Z","chain_id":"payments","event_hash":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","key_epoch":1,"row_id":3,"v":1}
+{"anchored_at":"2026-05-01T10:00:00.000Z","chain_id":"payments","event_hash":"217a1452bad2dcfd9107ddd78070f8a85ddb3b62adf6f847f9ff6f787880a0bc","key_epoch":1,"row_id":5,"v":1}

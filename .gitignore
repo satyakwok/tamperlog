@@ -1,4 +1,4 @@
 /target
 *.jsonl
-!tests/fixtures/**/*.jsonl
+!crates/tamperlog/tests/vectors/**/*.jsonl
 .demo-bin/

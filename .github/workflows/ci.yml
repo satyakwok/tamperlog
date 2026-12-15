@@ -37,6 +37,20 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test --workspace --all-features -- --nocapture
 
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: cargo build --bin tamperlog
+      # The Python verifier is written from SPEC.md alone: it must pass every
+      # vector and agree with the CLI on every case.
+      - run: python3 -I tools/verify.py vectors crates/tamperlog/tests/vectors --cli target/debug/tamperlog
+
   docs:
     runs-on: ubuntu-latest
     steps:
