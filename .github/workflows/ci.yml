@@ -65,6 +65,24 @@ jobs:
       - run: pip install target/wheels/tamperlog-*.whl
       - run: pytest -q crates/tamperlog-py/tests
 
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+      - run: cargo build -p tamperlog --target wasm32-unknown-unknown
+      - run: crates/tamperlog-wasm/build-web.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node crates/tamperlog-wasm/tests/browser.mjs
+
   docker:
     runs-on: ubuntu-latest
     steps:

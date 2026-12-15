@@ -48,6 +48,10 @@ the project uses Semantic Versioning.
 - Python package (`crates/tamperlog-py`, PyO3 and maturin, one abi3 wheel
   for Python 3.9 and newer): `KeyRing`, `Chain` and `verify_export`, tested
   with the shared vectors.
+- Browser verifier (`crates/tamperlog-wasm`, wasm-bindgen): `verify` returns
+  the `tamperlog verify --json` object, and a static page verifies an export
+  and its anchors by drag and drop, without uploading anything. The core
+  crate builds for `wasm32-unknown-unknown`.
 - Shared verification vectors (`tests/vectors/verify/`): exports, anchors and
   the expected `verify --json` output for every verdict and reason.
 - Payloads are stored exactly as given. Secret redaction (the rules of the
