@@ -1,0 +1,66 @@
+[
+  {
+    "event_hash": "8cf8b1b27f9a6197f9b7372162d0a29eac35704a9d1cd3019473bd1ad9f7f268",
+    "hash_input": "|f50ddcc7c1237a601ee587b1104a24e30ac323fead8c5014046b44b5de3db0e1|user.login|user|login|2026-01-02T03:04:05.678Z|",
+    "key_epoch": 0,
+    "name": "epoch0_genesis_default_chain",
+    "payload_hash": "f50ddcc7c1237a601ee587b1104a24e30ac323fead8c5014046b44b5de3db0e1",
+    "payload_json": "{\"user\":7}"
+  },
+  {
+    "event_hash": "3201f8e6e2434a7ea13e2e166b71d72ece34ddea617eceb2db45d41b62511c41",
+    "hash_input": "0000000000000000000000000000000000000000000000000000000000000001|ece7e83433ea8a02de9832722fbdc3767a0ae4c8ccea63af6c775416441f41fe|order.created|user|create|2026-01-02T03:04:06.000Z|orders",
+    "key_epoch": 0,
+    "name": "epoch0_linked",
+    "payload_hash": "ece7e83433ea8a02de9832722fbdc3767a0ae4c8ccea63af6c775416441f41fe",
+    "payload_json": "{\"a\":{\"y\":true,\"z\":null},\"b\":[3,2,1]}"
+  },
+  {
+    "event_hash": "fd004b9f9c6eb103b8d0e1a8b2eb7e441006616ddb9a8148857984db5a2fe58d",
+    "hash_input": "|e3254f202aef4ea706f6805cfe792d13d54f3d092b695c64cb3b491273cf92d0|invoice.paid|service|pay|2026-12-31T23:59:59.999Z|billing",
+    "key_epoch": 1,
+    "name": "epoch1_hmac_genesis",
+    "payload_hash": "e3254f202aef4ea706f6805cfe792d13d54f3d092b695c64cb3b491273cf92d0",
+    "payload_json": "{\"amount_cents\":1999,\"invoice\":42}"
+  },
+  {
+    "event_hash": "b47be81d6885137d7e361a39c079a9ddfaa6885d54f7e07addeff3d09732a4f9",
+    "hash_input": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd|6e727534ea8249c0604fd47974eb2c50beb67b133a5ba0f8c32cb55ca5626764|invoice.refunded|admin|refund|2027-01-01T00:00:00.000Z|billing",
+    "key_epoch": 2,
+    "name": "epoch2_hmac_linked",
+    "payload_hash": "6e727534ea8249c0604fd47974eb2c50beb67b133a5ba0f8c32cb55ca5626764",
+    "payload_json": "{\"invoice\":42,\"reason\":\"duplicate\"}"
+  },
+  {
+    "event_hash": "aae928ba8c0b7503f5c51380415c544afc0073e053dcfc67c4ddfc984e531de4",
+    "hash_input": "|974fd3c0db92a8bb05fbf81e15c31734bf8b8868e794643de14d952c839581c9|a.b|user|x|2026-01-01T00:00:00.000Z|c",
+    "key_epoch": 1,
+    "name": "redaction_keys_and_values",
+    "payload_hash": "974fd3c0db92a8bb05fbf81e15c31734bf8b8868e794643de14d952c839581c9",
+    "payload_json": "{\"list\":[{\"token\":\"[REDACTED]\"}],\"nested\":{\"Api-Key\":\"[REDACTED]\",\"ok\":\"[REDACTED]\"},\"password\":\"[REDACTED]\"}"
+  },
+  {
+    "event_hash": "a67c89c8c4e7fcb07ac044f14e958c415bbe1bcc9b61b1af19bb9853e0bba8b9",
+    "hash_input": "|27c3900c9ed137e3cea7b0f3e6625c4f15b4a74950a1f4b529950a41fa8c2651|a.b|user|x|2026-01-01T00:00:00.000Z|c",
+    "key_epoch": 0,
+    "name": "unicode_and_escapes",
+    "payload_hash": "27c3900c9ed137e3cea7b0f3e6625c4f15b4a74950a1f4b529950a41fa8c2651",
+    "payload_json": "{\"s\":\"café ☃ 😀 \\\"q\\\" \\\\ \\n\\t\\u0001 </script>\"}"
+  },
+  {
+    "event_hash": "218739e9d410c7f1cf56f3cee0c1eb309906fc27c34dd0f2eacb66e592ab12ef",
+    "hash_input": "|a5d1308709ccecbb2a43f9f7aa7d47fbe55a827de4e12276fe62a2fbd634b690|a.b|user|x|2026-01-01T00:00:00.000Z|c",
+    "key_epoch": 0,
+    "name": "integer_limits_and_empties",
+    "payload_hash": "a5d1308709ccecbb2a43f9f7aa7d47fbe55a827de4e12276fe62a2fbd634b690",
+    "payload_json": "{\"e\":{},\"l\":[],\"max\":9007199254740991,\"min\":-9007199254740991,\"s\":\"\",\"zero\":0}"
+  },
+  {
+    "event_hash": "a9928c586b503d0fed4d24f163a41c7d227d478162d8cbde5be20d4795a0015a",
+    "hash_input": "|894321a3004ba25b01069b49af3c080346a0364acbc8ad60ba52d4f39f402664|a.b|user|x|2026-01-01T00:00:00.000Z|c",
+    "key_epoch": 0,
+    "name": "non_object_payload",
+    "payload_hash": "894321a3004ba25b01069b49af3c080346a0364acbc8ad60ba52d4f39f402664",
+    "payload_json": "[1,\"two\",null,false]"
+  }
+]
