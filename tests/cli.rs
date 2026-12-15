@@ -234,3 +234,26 @@ fn review_regressions() {
     assert!(out.contains("conflicting anchors"), "{out}");
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn help_and_version_exit_zero() {
+    let bin = env!("CARGO_BIN_EXE_tamperlog");
+    for args in [
+        &["--help"][..],
+        &["-h"],
+        &["verify", "--help"],
+        &["verify", "-h"],
+    ] {
+        let out = Command::new(bin).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("usage: tamperlog verify"));
+    }
+    let out = Command::new(bin).arg("--version").output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("tamperlog {}", env!("CARGO_PKG_VERSION"))
+    );
+    let out = Command::new(bin).output().unwrap();
+    assert_eq!(out.status.code(), Some(3), "no arguments is a usage error");
+}

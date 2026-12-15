@@ -20,6 +20,10 @@ default = []
 redact = ["dep:regex"]
 # Postgres storage: migration, locked append, paginated verify, export,
 # time-bounded and circuit-broken anchor sinks, health report.
+# Caller-owned transactions and pools: `PgStore::append_in`,
+# `append_batch_in`, `from_pool`. These take sqlx types, so this feature is
+# tied to sqlx 0.8; a later sqlx gets its own feature.
+sqlx-08 = ["postgres"]
 postgres = ["dep:tokio", "dep:sqlx", "dep:reliakit-circuit", "dep:reliakit-health", "dep:reliakit-timeout", "dep:reliakit-retry", "dep:reliakit-backoff"]
 
 [dependencies]
@@ -31,7 +35,6 @@ hex = "0.4"
 zeroize = "1"
 regex = { version = "1", optional = true }
 subtle = "2"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 reliakit-secret = "1"
 reliakit-validate = "1"
 reliakit-json = "1.2"
@@ -55,6 +58,10 @@ path = "src/bin/tamperlog.rs"
 [[example]]
 name = "postgres"
 required-features = ["postgres"]
+
+[[example]]
+name = "transaction"
+required-features = ["sqlx-08"]
 
 [[bench]]
 name = "core"

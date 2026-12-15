@@ -7,6 +7,8 @@
 //!   `(chain_id, row_id)` primary key is a second line of defence. Transient
 //!   failures (serialization failure, deadlock, lock timeout, connection
 //!   loss) are retried with exponential backoff and jitter.
+//! - `PgStore::append_in` (feature `sqlx-08`) does the same inside the
+//!   caller's transaction, without retry.
 //! - [`PgStore::verify`] streams the chain in pages of `row_id`, so memory
 //!   does not grow with the chain.
 //! - [`PgStore::anchor`] writes the current tip to the configured sinks.
@@ -23,7 +25,7 @@ use crate::verify::{Verdict, Verifier};
 use reliakit_backoff::{Backoff, equal_jitter};
 use reliakit_retry::{RetryError, RetryPolicy, retry_async};
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{PgConnection, Row};
 use std::hash::BuildHasher;
 use std::io::Write;
 use std::sync::Arc;
@@ -65,6 +67,9 @@ pub struct PgStore {
 impl PgStore {
     /// Largest number of events accepted by [`append_batch`](Self::append_batch).
     pub const MAX_BATCH: usize = 10_000;
+
+    /// Largest number of rows returned by one [`records`](Self::records) call.
+    pub const MAX_PAGE: u32 = 10_000;
 
     /// The schema [`migrate`](Self::migrate) applies, for use with your own
     /// migration tool. Migrations are append-only: released files never change.
@@ -116,19 +121,10 @@ impl PgStore {
     /// [`MAX_BATCH`](Self::MAX_BATCH) events per call; an empty slice returns
     /// an empty vector.
     pub async fn append_batch(&self, events: &[Event]) -> Result<Vec<Record>, Error> {
-        let Some(first) = events.first() else {
+        if events.is_empty() {
             return Ok(Vec::new());
-        };
-        if events.len() > Self::MAX_BATCH {
-            return Err(Error::invalid(format!(
-                "batch of {} events exceeds {}",
-                events.len(),
-                Self::MAX_BATCH
-            )));
         }
-        if events.iter().any(|e| e.chain_id != first.chain_id) {
-            return Err(Error::invalid("a batch must belong to one chain"));
-        }
+        check_batch(events)?;
         // Remembers what the last attempt tried to insert. If its COMMIT
         // reached the server but the reply was lost, the next attempt finds
         // that batch at the tip and returns it instead of appending it twice.
@@ -164,10 +160,7 @@ impl PgStore {
         sqlx::query(&format!("SET LOCAL lock_timeout = '{APPEND_LOCK_TIMEOUT}'"))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('tamperlog'), hashtext($1))")
-            .bind(chain_id)
-            .execute(&mut *tx)
-            .await?;
+        lock_chain(&mut tx, chain_id).await?;
         // If an earlier attempt's COMMIT reached the server but its reply was
         // lost, its last row is stored under the row id it was given, even if
         // other writers have appended since. A batch commits atomically, so
@@ -187,44 +180,81 @@ impl PgStore {
                 }
             }
         }
-        let tip = tip_in(&mut tx, chain_id).await?;
-        let (mut row_id, mut prev) = match tip {
-            Some(t) => (t.row_id + 1, Some(t.event_hash)),
-            None => (1, None),
-        };
-        let mut recs = Vec::with_capacity(events.len());
-        for e in events {
-            let rec = seal_at(e, row_id, prev.as_deref(), &self.keys).map_err(AppendError::Core)?;
-            row_id += 1;
-            prev = Some(rec.event_hash.clone());
-            recs.push(rec);
-        }
-        *attempted.lock().unwrap_or_else(|p| p.into_inner()) = Some(recs.clone());
-        let col = |f: fn(&Record) -> String| recs.iter().map(f).collect::<Vec<_>>();
-        sqlx::query(&format!(
-            "INSERT INTO tamperlog_events ({COLUMNS}) \
-             SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], \
-             $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::int[])"
-        ))
-        .bind(col(|r| r.chain_id.clone()))
-        .bind(recs.iter().map(|r| to_i64(r.row_id)).collect::<Vec<_>>())
-        .bind(col(|r| r.event_time.clone()))
-        .bind(col(|r| r.event_type.clone()))
-        .bind(col(|r| r.actor_type.clone()))
-        .bind(col(|r| r.action.clone()))
-        .bind(col(|r| r.payload_canonical.clone()))
-        .bind(col(|r| r.payload_hash.clone()))
-        .bind(recs.iter().map(|r| r.prev_hash.clone()).collect::<Vec<_>>())
-        .bind(col(|r| r.event_hash.clone()))
-        .bind(
-            recs.iter()
-                .map(|r| i32::try_from(r.key_epoch).unwrap_or(i32::MAX))
-                .collect::<Vec<_>>(),
-        )
-        .execute(&mut *tx)
+        let recs = seal_insert(&mut tx, events, &self.keys, |recs| {
+            *attempted.lock().unwrap_or_else(|p| p.into_inner()) = Some(recs.to_vec());
+        })
         .await?;
         tx.commit().await?;
         Ok(recs)
+    }
+
+    /// Append `event` inside the caller's transaction, so the audit row
+    /// commits or rolls back together with the business change (feature
+    /// `sqlx-08`, tied to sqlx 0.8).
+    ///
+    /// Takes the same per-chain advisory lock as [`append`](Self::append).
+    /// The lock is held until the caller commits or rolls back, so keep the
+    /// transaction short: other writers to this chain wait for it. There is
+    /// no internal retry; on an error, roll back and retry the whole
+    /// transaction. The caller's `lock_timeout` applies. Under `REPEATABLE
+    /// READ` or `SERIALIZABLE`, a transaction whose snapshot predates another
+    /// writer's commit fails with a unique violation instead of forking the
+    /// chain.
+    ///
+    /// ```no_run
+    /// # async fn demo(store: &tamperlog::PgStore, event: &tamperlog::Event,
+    /// #     pool: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    /// let mut tx = pool.begin().await?;
+    /// sqlx::query("UPDATE invoices SET paid = true WHERE id = 42")
+    ///     .execute(&mut *tx)
+    ///     .await?;
+    /// store.append_in(&mut tx, event).await?;
+    /// tx.commit().await?; // the chain lock is released here
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "sqlx-08")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "sqlx-08")))]
+    pub async fn append_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        event: &Event,
+    ) -> Result<Record, Error> {
+        let mut rows = self
+            .append_batch_in(tx, std::slice::from_ref(event))
+            .await?;
+        Ok(rows.pop().expect("one event in, one record out"))
+    }
+
+    /// [`append_batch`](Self::append_batch) inside the caller's transaction
+    /// (feature `sqlx-08`). The rules of [`append_in`](Self::append_in)
+    /// apply.
+    #[cfg(feature = "sqlx-08")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "sqlx-08")))]
+    pub async fn append_batch_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        events: &[Event],
+    ) -> Result<Vec<Record>, Error> {
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
+        check_batch(events)?;
+        let conn: &mut PgConnection = tx;
+        lock_chain(&mut *conn, events[0].chain_id.as_str())
+            .await
+            .map_err(Error::database)?;
+        Ok(seal_insert(conn, events, &self.keys, |_| {}).await?)
+    }
+
+    /// Use an existing sqlx 0.8 pool (feature `sqlx-08`), with defaults and
+    /// no anchor sinks. [`PgStoreBuilder::build_with_pool`] takes the other
+    /// settings.
+    #[cfg(feature = "sqlx-08")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "sqlx-08")))]
+    pub fn from_pool(pool: sqlx::PgPool, keys: KeyRing) -> Result<Self, Error> {
+        Self::builder(String::new())
+            .keys(keys)
+            .build_with_pool(pool)
     }
 
     /// The last committed row of `chain`.
@@ -279,17 +309,42 @@ impl PgStore {
     }
 
     async fn page(&self, chain_id: &str, after: i64) -> Result<Vec<Record>, Error> {
+        self.page_of(chain_id, after, self.page_size).await
+    }
+
+    async fn page_of(&self, chain_id: &str, after: i64, limit: i64) -> Result<Vec<Record>, Error> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
         let rows = sqlx::query(&format!(
             "SELECT {COLUMNS} FROM tamperlog_events WHERE chain_id = $1 AND row_id > $2 \
              ORDER BY row_id ASC LIMIT $3"
         ))
         .bind(chain_id)
         .bind(after)
-        .bind(self.page_size)
+        .bind(limit)
         .fetch_all(&self.pool)
         .await
         .db()?;
         rows.iter().map(decode).collect::<Result<_, _>>().db()
+    }
+
+    /// Up to `limit` rows of `chain` with a row id above `after_row_id`, in
+    /// row id order. `limit` is capped at [`MAX_PAGE`](Self::MAX_PAGE); an
+    /// empty vector means there are no more rows.
+    ///
+    /// The rows are untrusted until verified: they are what the database
+    /// holds now, and anyone with write access to it may have changed them.
+    /// Use [`verify`](Self::verify) before relying on them.
+    pub async fn records(
+        &self,
+        chain: &ChainId,
+        after_row_id: u64,
+        limit: u32,
+    ) -> Result<Vec<Record>, Error> {
+        let limit = i64::from(limit.min(Self::MAX_PAGE));
+        self.page_of(chain.as_str(), to_i64(after_row_id), limit)
+            .await
     }
 
     /// Write `chain` to `out` as an export (format `tamperlog.export`
@@ -440,6 +495,19 @@ impl PgStoreBuilder {
             .connect(&self.url)
             .await
             .db()?;
+        self.finish(pool)
+    }
+
+    /// Build the store on an existing sqlx 0.8 pool (feature `sqlx-08`).
+    /// The URL and `max_connections` are ignored; the pool's own settings
+    /// apply.
+    #[cfg(feature = "sqlx-08")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "sqlx-08")))]
+    pub fn build_with_pool(self, pool: sqlx::PgPool) -> Result<PgStore, Error> {
+        self.finish(pool)
+    }
+
+    fn finish(self, pool: PgPool) -> Result<PgStore, Error> {
         let backoff = Backoff::exponential(Duration::from_millis(20), 2)
             .with_max_delay(Duration::from_secs(1));
         let retry = RetryPolicy::new(self.append_attempts, backoff)
@@ -495,15 +563,84 @@ fn is_transient(e: &AppendError) -> bool {
     }
 }
 
-async fn tip_in(
-    tx: &mut Transaction<'_, Postgres>,
-    chain_id: &str,
-) -> Result<Option<Record>, sqlx::Error> {
+fn check_batch(events: &[Event]) -> Result<(), Error> {
+    if events.len() > PgStore::MAX_BATCH {
+        return Err(Error::invalid(format!(
+            "batch of {} events exceeds {}",
+            events.len(),
+            PgStore::MAX_BATCH
+        )));
+    }
+    if events.windows(2).any(|w| w[0].chain_id != w[1].chain_id) {
+        return Err(Error::invalid("a batch must belong to one chain"));
+    }
+    Ok(())
+}
+
+/// Take the per-chain advisory lock, held until the transaction ends.
+async fn lock_chain(conn: &mut PgConnection, chain_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('tamperlog'), hashtext($1))")
+        .bind(chain_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Read the tip, seal `events` after it and insert them with one statement.
+/// The caller holds the chain lock. `on_sealed` sees the records before the
+/// INSERT runs.
+async fn seal_insert(
+    conn: &mut PgConnection,
+    events: &[Event],
+    keys: &KeyRing,
+    on_sealed: impl FnOnce(&[Record]),
+) -> Result<Vec<Record>, AppendError> {
+    let chain_id = events[0].chain_id.as_str();
+    let tip = tip_in(&mut *conn, chain_id).await?;
+    let (mut row_id, mut prev) = match tip {
+        Some(t) => (t.row_id + 1, Some(t.event_hash)),
+        None => (1, None),
+    };
+    let mut recs = Vec::with_capacity(events.len());
+    for e in events {
+        let rec = seal_at(e, row_id, prev.as_deref(), keys).map_err(AppendError::Core)?;
+        row_id += 1;
+        prev = Some(rec.event_hash.clone());
+        recs.push(rec);
+    }
+    on_sealed(&recs);
+    let col = |f: fn(&Record) -> String| recs.iter().map(f).collect::<Vec<_>>();
+    sqlx::query(&format!(
+        "INSERT INTO tamperlog_events ({COLUMNS}) \
+         SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], \
+         $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::int[])"
+    ))
+    .bind(col(|r| r.chain_id.clone()))
+    .bind(recs.iter().map(|r| to_i64(r.row_id)).collect::<Vec<_>>())
+    .bind(col(|r| r.event_time.clone()))
+    .bind(col(|r| r.event_type.clone()))
+    .bind(col(|r| r.actor_type.clone()))
+    .bind(col(|r| r.action.clone()))
+    .bind(col(|r| r.payload_canonical.clone()))
+    .bind(col(|r| r.payload_hash.clone()))
+    .bind(recs.iter().map(|r| r.prev_hash.clone()).collect::<Vec<_>>())
+    .bind(col(|r| r.event_hash.clone()))
+    .bind(
+        recs.iter()
+            .map(|r| i32::try_from(r.key_epoch).unwrap_or(i32::MAX))
+            .collect::<Vec<_>>(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(recs)
+}
+
+async fn tip_in(conn: &mut PgConnection, chain_id: &str) -> Result<Option<Record>, sqlx::Error> {
     let row = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM tamperlog_events WHERE chain_id = $1 ORDER BY row_id DESC LIMIT 1"
     ))
     .bind(chain_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await?;
     row.as_ref().map(decode).transpose()
 }

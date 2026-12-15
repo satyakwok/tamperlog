@@ -22,7 +22,16 @@ const USAGE: &str = "usage: tamperlog verify --input <export.jsonl> [--anchors <
                given (unkeyed rewrites fail), use 0 for legacy epoch-0 rows
   --json       print one JSON object (stable) instead of text (not stable)
 
+  -h, --help   print this help
+  --version    print the version
+
 exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error";
+
+/// What the command line asks for, besides a verify run.
+enum Request {
+    Help,
+    Version,
+}
 
 const EXIT_OK: u8 = 0;
 const EXIT_EVIDENCE: u8 = 1;
@@ -39,17 +48,20 @@ struct Args {
     json: bool,
 }
 
-fn parse_args(raw: Vec<String>) -> Result<Args, String> {
+fn parse_args(raw: Vec<String>) -> Result<Result<Args, Request>, String> {
     let mut it = raw.into_iter();
     match it.next().as_deref() {
         Some("verify") => {}
-        Some("-h" | "--help") | None => return Err(String::new()),
+        Some("-h" | "--help") => return Ok(Err(Request::Help)),
+        Some("--version" | "-V") => return Ok(Err(Request::Version)),
+        None => return Err(String::new()),
         Some(other) => return Err(format!("unknown command {other:?}")),
     }
     let mut a = Args::default();
     while let Some(flag) = it.next() {
         match flag.as_str() {
-            "-h" | "--help" => return Err(String::new()),
+            "-h" | "--help" => return Ok(Err(Request::Help)),
+            "--version" | "-V" => return Ok(Err(Request::Version)),
             "--json" => {
                 a.json = true;
                 continue;
@@ -72,7 +84,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, String> {
     if a.input.is_empty() {
         return Err("--input is required".into());
     }
-    Ok(a)
+    Ok(Ok(a))
 }
 
 /// The outcome of one run: what to print and how to exit.
@@ -237,7 +249,15 @@ fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let as_json = raw.iter().any(|a| a == "--json");
     let outcome = match parse_args(raw) {
-        Ok(a) => run(&a),
+        Ok(Ok(a)) => run(&a),
+        Ok(Err(Request::Help)) => {
+            println!("{USAGE}");
+            return ExitCode::from(EXIT_OK);
+        }
+        Ok(Err(Request::Version)) => {
+            println!("tamperlog {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::from(EXIT_OK);
+        }
         Err(msg) if msg.is_empty() => {
             eprintln!("{USAGE}");
             return ExitCode::from(EXIT_INPUT);

@@ -33,6 +33,13 @@ the old one, and readers keep accepting the old one.
   added; existing ones keep their meaning. `reason` codes come from
   `BreakReason::code`.
 
+## Third-party types
+
+The default API exposes no third-party types. Feature `sqlx-08` is the
+exception: `PgStore::append_in`, `append_batch_in`, `from_pool` and
+`PgStoreBuilder::build_with_pool` take sqlx 0.8 types. Support for another
+sqlx release comes as a new feature next to it, such as `sqlx-09`.
+
 ## Not stable
 
 - CLI text output and all error and `Display` messages: for humans, may change.

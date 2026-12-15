@@ -46,6 +46,9 @@ tamperlog makes every edit, deletion or reordering of stored rows detectable, an
 
 - `postgres`: migration, locked `append` that cannot fork, `append_batch`, paginated verify, export, time-bounded and circuit-broken anchor sinks, health report.
 - `redact`: opt-in secret redaction before storing (`EventBuilder::redact_secrets`).
+- `sqlx-08`: append inside your own sqlx 0.8 transaction (`PgStore::append_in`, `append_batch_in`) and reuse your pool (`PgStore::from_pool`). Tied to sqlx 0.8.
+
+Other storage: `Record::to_json` and `Record::from_json` turn a record into one line of the export format and back, so any store that keeps strings in order can hold a chain. See `examples/custom_store.rs`.
 
 ## Quickstart
 
@@ -101,6 +104,15 @@ println!("{}", store.verify(&billing, Anchor::read_file("anchors.jsonl")?).await
 | Rewrite of a legacy unkeyed (epoch 0) chain | Anyone can recompute SHA-256 | Use keyed epochs; keyed verifiers reject epoch 0 by default |
 | Rows before a checkpoint you resume from | `resume_from` trusts the checkpoint you give it | Keep checkpoints where the database owner cannot change them |
 | Events that were never written | A log only proves what it contains | Out of scope: emit events from every code path that changes data |
+| A whole chain deleted | Nothing is left to verify | Verify every chain named in your anchors, not only the ones you find in the database |
+
+## Operating it
+
+- Generate each key with `openssl rand -hex 32` and pass it as `AUDIT_KEYS="1:<hex>"`.
+- Keep keys off the database host: whoever holds the key and the database can rewrite history.
+- Anchor on a schedule (`PgStore::anchor`) to storage the database owner cannot rewrite, such as an object store with retention lock.
+- Rotate by adding a higher epoch (`"1:<old>,2:<new>"`); keep old epochs for as long as rows use them.
+- Verify on a schedule (`tamperlog verify ... --anchors ...`) and alert on any non-zero exit code.
 
 ## CLI
 
@@ -132,6 +144,10 @@ Single appends are bound by commit latency; use `append_batch` for bulk writes.
 - `#![forbid(unsafe_code)]` everywhere; cryptography comes from RustCrypto (`sha2`, `hmac`), nothing is hand-rolled.
 - SHA-256 / HMAC-SHA256: NIST-approved, verifiable in SQL with Postgres `sha256()` (HMAC via pgcrypto `hmac()`).
 - Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
+
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## Stability
 

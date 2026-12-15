@@ -28,6 +28,13 @@ the project uses Semantic Versioning.
   `Action`, `EventTime`; `Event::builder`; `Record` with getters; `Error`
   with `ErrorKind`, wrapping database and I/O errors; no third-party types.
 - In-memory `Chain` API.
+- `Record::to_json` and `Record::from_json`: one export line per record, for
+  storage tamperlog does not ship (example `custom_store`).
+- Feature `sqlx-08`: `PgStore::append_in` and `append_batch_in` write inside
+  the caller's transaction; `PgStore::from_pool` and
+  `PgStoreBuilder::build_with_pool` reuse an existing pool.
+- `PgStore::records` reads a page of rows after a row id.
+- `tamperlog --help` and `-h` exit 0; `tamperlog --version`.
 - Payloads are stored exactly as given. Secret redaction (the rules of the
   original TypeScript writer) is opt-in: `EventBuilder::redact_secrets`,
   feature `redact`.

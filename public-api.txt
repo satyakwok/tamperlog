@@ -586,15 +586,20 @@ impl core::panic::unwind_safe::UnwindSafe for tamperlog::KeyRing
 pub struct tamperlog::PgStore
 impl tamperlog::PgStore
 pub const tamperlog::PgStore::MAX_BATCH: usize
+pub const tamperlog::PgStore::MAX_PAGE: u32
 pub const tamperlog::PgStore::MIGRATION_SQL: &str
 pub async fn tamperlog::PgStore::anchor(&self, &tamperlog::ChainId) -> core::result::Result<core::option::Option<tamperlog::AnchorReport>, tamperlog::Error>
 pub async fn tamperlog::PgStore::append(&self, &tamperlog::Event) -> core::result::Result<tamperlog::Record, tamperlog::Error>
 pub async fn tamperlog::PgStore::append_batch(&self, &[tamperlog::Event]) -> core::result::Result<alloc::vec::Vec<tamperlog::Record>, tamperlog::Error>
+pub async fn tamperlog::PgStore::append_batch_in(&self, &mut sqlx_core::transaction::Transaction<'_, sqlx_postgres::database::Postgres>, &[tamperlog::Event]) -> core::result::Result<alloc::vec::Vec<tamperlog::Record>, tamperlog::Error>
+pub async fn tamperlog::PgStore::append_in(&self, &mut sqlx_core::transaction::Transaction<'_, sqlx_postgres::database::Postgres>, &tamperlog::Event) -> core::result::Result<tamperlog::Record, tamperlog::Error>
 pub fn tamperlog::PgStore::builder(impl core::convert::Into<alloc::string::String>) -> tamperlog::PgStoreBuilder
 pub async fn tamperlog::PgStore::connect(&str, tamperlog::KeyRing) -> core::result::Result<Self, tamperlog::Error>
 pub async fn tamperlog::PgStore::export_jsonl(&self, &tamperlog::ChainId, &mut impl core::io::write::Write) -> core::result::Result<u64, tamperlog::Error>
+pub fn tamperlog::PgStore::from_pool(sqlx_postgres::PgPool, tamperlog::KeyRing) -> core::result::Result<Self, tamperlog::Error>
 pub async fn tamperlog::PgStore::health(&self, &tamperlog::ChainId, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>) -> tamperlog::HealthReport
 pub async fn tamperlog::PgStore::migrate(&self) -> core::result::Result<(), tamperlog::Error>
+pub async fn tamperlog::PgStore::records(&self, &tamperlog::ChainId, u64, u32) -> core::result::Result<alloc::vec::Vec<tamperlog::Record>, tamperlog::Error>
 pub async fn tamperlog::PgStore::tip(&self, &tamperlog::ChainId) -> core::result::Result<core::option::Option<tamperlog::Record>, tamperlog::Error>
 pub async fn tamperlog::PgStore::verify(&self, &tamperlog::ChainId, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>) -> core::result::Result<tamperlog::Verdict, tamperlog::Error>
 pub async fn tamperlog::PgStore::verify_with(&self, &tamperlog::Verifier) -> core::result::Result<tamperlog::Verdict, tamperlog::Error>
@@ -615,6 +620,7 @@ pub fn tamperlog::PgStoreBuilder::anchor_cooldown(self, core::time::Duration) ->
 pub fn tamperlog::PgStoreBuilder::anchor_failure_threshold(self, u32) -> Self
 pub fn tamperlog::PgStoreBuilder::anchor_write_timeout(self, core::time::Duration) -> Self
 pub fn tamperlog::PgStoreBuilder::append_attempts(self, u32) -> Self
+pub fn tamperlog::PgStoreBuilder::build_with_pool(self, sqlx_postgres::PgPool) -> core::result::Result<tamperlog::PgStore, tamperlog::Error>
 pub async fn tamperlog::PgStoreBuilder::connect(self) -> core::result::Result<tamperlog::PgStore, tamperlog::Error>
 pub fn tamperlog::PgStoreBuilder::keys(self, tamperlog::KeyRing) -> Self
 pub fn tamperlog::PgStoreBuilder::max_connections(self, u32) -> Self
@@ -640,12 +646,14 @@ pub fn tamperlog::Record::chain_id(&self) -> &str
 pub fn tamperlog::Record::event_hash(&self) -> &str
 pub fn tamperlog::Record::event_time(&self) -> &str
 pub fn tamperlog::Record::event_type(&self) -> &str
+pub fn tamperlog::Record::from_json(&str) -> core::result::Result<tamperlog::Record, tamperlog::Error>
 pub fn tamperlog::Record::key_epoch(&self) -> u32
 pub fn tamperlog::Record::payload_hash(&self) -> &str
 pub fn tamperlog::Record::payload_json(&self) -> &str
 pub fn tamperlog::Record::prev_hash(&self) -> core::option::Option<&str>
 pub fn tamperlog::Record::row_id(&self) -> u64
 pub fn tamperlog::Record::seal(&tamperlog::Event, core::option::Option<&tamperlog::Record>, &tamperlog::KeyRing) -> core::result::Result<tamperlog::Record, tamperlog::Error>
+pub fn tamperlog::Record::to_json(&self) -> alloc::string::String
 impl core::clone::Clone for tamperlog::Record
 pub fn tamperlog::Record::clone(&self) -> Self
 impl core::cmp::Eq for tamperlog::Record

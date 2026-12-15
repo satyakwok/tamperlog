@@ -265,6 +265,39 @@ impl Record {
         self.key_epoch
     }
 
+    /// This record as one line of the export format (`tamperlog.export`
+    /// version 1), without a trailing newline. Store it anywhere, and read it
+    /// back with [`from_json`](Self::from_json).
+    ///
+    /// ```
+    /// use tamperlog::{Action, Actor, ChainId, Event, EventType, KeyRing, Record};
+    ///
+    /// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
+    /// let e = Event::builder(ChainId::new("orders")?, EventType::new("order.created")?)
+    ///     .actor(Actor::new("user")?)
+    ///     .action(Action::new("create")?)
+    ///     .build()?;
+    /// let rec = Record::seal(&e, None, &keys)?;
+    /// let line = rec.to_json();
+    /// assert_eq!(Record::from_json(&line)?, rec);
+    /// # Ok::<(), tamperlog::Error>(())
+    /// ```
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(&RecordWire::from(self)).expect("a record always serializes")
+    }
+
+    /// Parse one record line written by [`to_json`](Self::to_json) or found
+    /// in an export. The same limits as [`ExportReader`](crate::ExportReader)
+    /// apply (line size, depth, string sizes), unknown fields are rejected and
+    /// the `v` field must be 1.
+    ///
+    /// The result is untrusted: it only has the right shape. Check it with a
+    /// [`Verifier`](crate::Verifier) before relying on it.
+    pub fn from_json(line: &str) -> Result<Record, Error> {
+        crate::jsonl::parse_one_line::<RecordWire>(line.as_bytes(), "record")
+            .and_then(Record::try_from)
+    }
+
     pub(crate) fn hash_input(&self) -> String {
         hash_input(
             self.prev_hash.as_deref(),
@@ -467,6 +500,34 @@ pub(crate) mod tests {
         assert!(Record::seal(&event("other", 3), Some(&second), &keys).is_err());
         assert!(seal_at(&event("c", 1), 1, Some(&"0".repeat(64)), &keys).is_err());
         assert!(seal_at(&event("c", 1), 2, None, &keys).is_err());
+    }
+
+    #[test]
+    fn json_line_round_trip_and_rejections() {
+        let keys = KeyRing::new().with_key(1, vec![3; 32]).unwrap();
+        let r = Record::seal(&event("c", 1), None, &keys).unwrap();
+        let line = r.to_json();
+        assert!(!line.contains('\n'));
+        assert_eq!(Record::from_json(&line).unwrap(), r);
+        assert_eq!(Record::from_json(&format!("\n{line}\n\n")).unwrap(), r);
+        let kind = |s: &str| Record::from_json(s).unwrap_err().kind();
+        assert_eq!(kind(""), crate::ErrorKind::Format);
+        assert_eq!(kind(&format!("{line}\n{line}")), crate::ErrorKind::Format);
+        assert_eq!(
+            kind(&line.replace("\"v\":1", "\"v\":2")),
+            crate::ErrorKind::Format
+        );
+        assert_eq!(
+            kind(&line.replace("\"v\":1", "\"v\":1,\"extra\":0")),
+            crate::ErrorKind::Format
+        );
+        let deep = format!("{}{}", "[".repeat(50), "]".repeat(50));
+        assert_eq!(kind(&deep), crate::ErrorKind::Format);
+        let big = line.replace(
+            "\"chain_id\":\"c\"",
+            &format!("\"chain_id\":\"{}\"", "a".repeat(5 << 20)),
+        );
+        assert_eq!(kind(&big), crate::ErrorKind::Format);
     }
 
     #[test]

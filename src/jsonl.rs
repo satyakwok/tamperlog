@@ -165,6 +165,21 @@ impl<R: BufRead> LineReader<R> {
     }
 }
 
+/// Parse exactly one bounded JSON line. Blank lines around it are ignored; a
+/// second non-blank line is an error.
+pub(crate) fn parse_one_line<T: DeserializeOwned>(input: &[u8], what: &str) -> Result<T, Error> {
+    let mut lines = LineReader::new(input);
+    let value = lines
+        .next_as::<T>()
+        .ok_or_else(|| Error::format(format!("empty {what} line")))??;
+    if lines.next_as::<serde::de::IgnoredAny>().is_some() {
+        return Err(Error::format(format!(
+            "expected one {what} line, found more"
+        )));
+    }
+    Ok(value)
+}
+
 /// Write one value as a JSONL line.
 pub(crate) fn write_line<W: Write, T: Serialize>(w: &mut W, value: &T) -> Result<(), Error> {
     serde_json::to_writer(&mut *w, value).map_err(|e| Error::format(e.to_string()))?;

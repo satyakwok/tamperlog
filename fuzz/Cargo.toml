@@ -35,3 +35,10 @@ path = "fuzz_targets/verify.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "record_json"
+path = "fuzz_targets/record_json.rs"
+test = false
+doc = false
+bench = false
