@@ -1,0 +1,692 @@
+pub mod tamperlog
+#[non_exhaustive] pub enum tamperlog::BreakReason
+pub tamperlog::BreakReason::AnchorMismatch
+pub tamperlog::BreakReason::ChainIdMismatch
+pub tamperlog::BreakReason::EpochBelowMinimum
+pub tamperlog::BreakReason::EpochRegression
+pub tamperlog::BreakReason::EventHashMismatch
+pub tamperlog::BreakReason::GenesisHasPrev
+pub tamperlog::BreakReason::InvalidRecord(alloc::string::String)
+pub tamperlog::BreakReason::PayloadHashMismatch
+pub tamperlog::BreakReason::PrevHashMismatch
+#[non_exhaustive] pub tamperlog::BreakReason::SeqGap
+pub tamperlog::BreakReason::SeqGap::expected: u64
+impl tamperlog::BreakReason
+pub fn tamperlog::BreakReason::code(&self) -> &'static str
+impl core::clone::Clone for tamperlog::BreakReason
+pub fn tamperlog::BreakReason::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::BreakReason
+impl core::cmp::PartialEq for tamperlog::BreakReason
+pub fn tamperlog::BreakReason::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::BreakReason
+pub fn tamperlog::BreakReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::BreakReason
+pub fn tamperlog::BreakReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::BreakReason
+impl core::marker::Forget for tamperlog::BreakReason
+impl core::marker::Freeze for tamperlog::BreakReason
+impl core::marker::Move for tamperlog::BreakReason
+impl core::marker::Send for tamperlog::BreakReason
+impl core::marker::Sync for tamperlog::BreakReason
+impl core::marker::Unpin for tamperlog::BreakReason
+impl core::marker::UnsafeUnpin for tamperlog::BreakReason
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::BreakReason
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::BreakReason
+#[non_exhaustive] pub enum tamperlog::ErrorKind
+pub tamperlog::ErrorKind::Database
+pub tamperlog::ErrorKind::Encoding
+pub tamperlog::ErrorKind::Format
+pub tamperlog::ErrorKind::Invalid
+pub tamperlog::ErrorKind::Io
+pub tamperlog::ErrorKind::Key
+impl core::clone::Clone for tamperlog::ErrorKind
+pub fn tamperlog::ErrorKind::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::ErrorKind
+impl core::cmp::PartialEq for tamperlog::ErrorKind
+pub fn tamperlog::ErrorKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::ErrorKind
+pub fn tamperlog::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::ErrorKind
+pub fn tamperlog::ErrorKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tamperlog::ErrorKind
+impl core::marker::StructuralPartialEq for tamperlog::ErrorKind
+impl core::marker::Forget for tamperlog::ErrorKind
+impl core::marker::Freeze for tamperlog::ErrorKind
+impl core::marker::Move for tamperlog::ErrorKind
+impl core::marker::Send for tamperlog::ErrorKind
+impl core::marker::Sync for tamperlog::ErrorKind
+impl core::marker::Unpin for tamperlog::ErrorKind
+impl core::marker::UnsafeUnpin for tamperlog::ErrorKind
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::ErrorKind
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::ErrorKind
+#[non_exhaustive] pub enum tamperlog::HealthStatus
+pub tamperlog::HealthStatus::Degraded
+pub tamperlog::HealthStatus::Healthy
+pub tamperlog::HealthStatus::Unhealthy
+impl core::clone::Clone for tamperlog::HealthStatus
+pub fn tamperlog::HealthStatus::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::HealthStatus
+impl core::cmp::PartialEq for tamperlog::HealthStatus
+pub fn tamperlog::HealthStatus::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::HealthStatus
+pub fn tamperlog::HealthStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::HealthStatus
+pub fn tamperlog::HealthStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::HealthStatus
+pub fn tamperlog::HealthStatus::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tamperlog::HealthStatus
+impl core::marker::StructuralPartialEq for tamperlog::HealthStatus
+impl core::marker::Forget for tamperlog::HealthStatus
+impl core::marker::Freeze for tamperlog::HealthStatus
+impl core::marker::Move for tamperlog::HealthStatus
+impl core::marker::Send for tamperlog::HealthStatus
+impl core::marker::Sync for tamperlog::HealthStatus
+impl core::marker::Unpin for tamperlog::HealthStatus
+impl core::marker::UnsafeUnpin for tamperlog::HealthStatus
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::HealthStatus
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::HealthStatus
+#[non_exhaustive] pub enum tamperlog::SinkOutcome
+pub tamperlog::SinkOutcome::Busy
+pub tamperlog::SinkOutcome::Failed(alloc::string::String)
+pub tamperlog::SinkOutcome::Skipped
+pub tamperlog::SinkOutcome::TimedOut
+pub tamperlog::SinkOutcome::Written
+impl core::clone::Clone for tamperlog::SinkOutcome
+pub fn tamperlog::SinkOutcome::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::SinkOutcome
+impl core::cmp::PartialEq for tamperlog::SinkOutcome
+pub fn tamperlog::SinkOutcome::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::SinkOutcome
+pub fn tamperlog::SinkOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::SinkOutcome
+impl core::marker::Forget for tamperlog::SinkOutcome
+impl core::marker::Freeze for tamperlog::SinkOutcome
+impl core::marker::Move for tamperlog::SinkOutcome
+impl core::marker::Send for tamperlog::SinkOutcome
+impl core::marker::Sync for tamperlog::SinkOutcome
+impl core::marker::Unpin for tamperlog::SinkOutcome
+impl core::marker::UnsafeUnpin for tamperlog::SinkOutcome
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::SinkOutcome
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::SinkOutcome
+#[non_exhaustive] pub enum tamperlog::Verdict
+#[non_exhaustive] pub tamperlog::Verdict::Broken
+pub tamperlog::Verdict::Broken::reason: tamperlog::BreakReason
+pub tamperlog::Verdict::Broken::row_id: u64
+#[non_exhaustive] pub tamperlog::Verdict::KeyEpochUnknown
+pub tamperlog::Verdict::KeyEpochUnknown::epoch: u32
+pub tamperlog::Verdict::KeyEpochUnknown::row_id: u64
+#[non_exhaustive] pub tamperlog::Verdict::Ok
+pub tamperlog::Verdict::Ok::checked: u64
+pub tamperlog::Verdict::Ok::last_hash: core::option::Option<alloc::string::String>
+#[non_exhaustive] pub tamperlog::Verdict::TruncatedSinceAnchor
+pub tamperlog::Verdict::TruncatedSinceAnchor::anchor: tamperlog::Anchor
+impl tamperlog::Verdict
+pub fn tamperlog::Verdict::is_ok(&self) -> bool
+impl core::clone::Clone for tamperlog::Verdict
+pub fn tamperlog::Verdict::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::Verdict
+impl core::cmp::PartialEq for tamperlog::Verdict
+pub fn tamperlog::Verdict::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::Verdict
+pub fn tamperlog::Verdict::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::Verdict
+pub fn tamperlog::Verdict::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::Verdict
+impl core::marker::Forget for tamperlog::Verdict
+impl core::marker::Freeze for tamperlog::Verdict
+impl core::marker::Move for tamperlog::Verdict
+impl core::marker::Send for tamperlog::Verdict
+impl core::marker::Sync for tamperlog::Verdict
+impl core::marker::Unpin for tamperlog::Verdict
+impl core::marker::UnsafeUnpin for tamperlog::Verdict
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Verdict
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Verdict
+pub struct tamperlog::Action(_)
+impl tamperlog::Action
+pub fn tamperlog::Action::as_str(&self) -> &str
+pub fn tamperlog::Action::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::Action
+pub fn tamperlog::Action::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::Action
+impl core::cmp::Ord for tamperlog::Action
+pub fn tamperlog::Action::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tamperlog::Action
+pub fn tamperlog::Action::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for tamperlog::Action
+pub fn tamperlog::Action::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::AsRef<str> for tamperlog::Action
+pub fn tamperlog::Action::as_ref(&self) -> &str
+impl core::convert::TryFrom<&str> for tamperlog::Action
+pub type tamperlog::Action::Error = tamperlog::Error
+pub fn tamperlog::Action::try_from(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::convert::TryFrom<alloc::string::String> for tamperlog::Action
+pub type tamperlog::Action::Error = tamperlog::Error
+pub fn tamperlog::Action::try_from(alloc::string::String) -> core::result::Result<Self, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::Action
+pub fn tamperlog::Action::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::Action
+pub fn tamperlog::Action::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::Action
+pub fn tamperlog::Action::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for tamperlog::Action
+impl core::str::traits::FromStr for tamperlog::Action
+pub type tamperlog::Action::Err = tamperlog::Error
+pub fn tamperlog::Action::from_str(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::marker::Forget for tamperlog::Action
+impl core::marker::Freeze for tamperlog::Action
+impl core::marker::Move for tamperlog::Action
+impl core::marker::Send for tamperlog::Action
+impl core::marker::Sync for tamperlog::Action
+impl core::marker::Unpin for tamperlog::Action
+impl core::marker::UnsafeUnpin for tamperlog::Action
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Action
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Action
+pub struct tamperlog::Actor(_)
+impl tamperlog::Actor
+pub fn tamperlog::Actor::as_str(&self) -> &str
+pub fn tamperlog::Actor::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::Actor
+pub fn tamperlog::Actor::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::Actor
+impl core::cmp::Ord for tamperlog::Actor
+pub fn tamperlog::Actor::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tamperlog::Actor
+pub fn tamperlog::Actor::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for tamperlog::Actor
+pub fn tamperlog::Actor::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::AsRef<str> for tamperlog::Actor
+pub fn tamperlog::Actor::as_ref(&self) -> &str
+impl core::convert::TryFrom<&str> for tamperlog::Actor
+pub type tamperlog::Actor::Error = tamperlog::Error
+pub fn tamperlog::Actor::try_from(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::convert::TryFrom<alloc::string::String> for tamperlog::Actor
+pub type tamperlog::Actor::Error = tamperlog::Error
+pub fn tamperlog::Actor::try_from(alloc::string::String) -> core::result::Result<Self, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::Actor
+pub fn tamperlog::Actor::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::Actor
+pub fn tamperlog::Actor::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::Actor
+pub fn tamperlog::Actor::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for tamperlog::Actor
+impl core::str::traits::FromStr for tamperlog::Actor
+pub type tamperlog::Actor::Err = tamperlog::Error
+pub fn tamperlog::Actor::from_str(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::marker::Forget for tamperlog::Actor
+impl core::marker::Freeze for tamperlog::Actor
+impl core::marker::Move for tamperlog::Actor
+impl core::marker::Send for tamperlog::Actor
+impl core::marker::Sync for tamperlog::Actor
+impl core::marker::Unpin for tamperlog::Actor
+impl core::marker::UnsafeUnpin for tamperlog::Actor
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Actor
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Actor
+pub struct tamperlog::Anchor
+impl tamperlog::Anchor
+pub fn tamperlog::Anchor::anchored_at(&self) -> &str
+pub fn tamperlog::Anchor::chain_id(&self) -> &str
+pub fn tamperlog::Anchor::event_hash(&self) -> &str
+pub fn tamperlog::Anchor::for_record(&tamperlog::Record) -> Self
+pub fn tamperlog::Anchor::from_json(&str) -> core::result::Result<Self, tamperlog::Error>
+pub fn tamperlog::Anchor::key_epoch(&self) -> u32
+pub fn tamperlog::Anchor::read_file(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<alloc::vec::Vec<tamperlog::Anchor>, tamperlog::Error>
+pub fn tamperlog::Anchor::row_id(&self) -> u64
+pub fn tamperlog::Anchor::to_json(&self) -> alloc::string::String
+impl core::clone::Clone for tamperlog::Anchor
+pub fn tamperlog::Anchor::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::Anchor
+impl core::cmp::PartialEq for tamperlog::Anchor
+pub fn tamperlog::Anchor::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::Anchor
+pub fn tamperlog::Anchor::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::Anchor
+impl core::marker::Forget for tamperlog::Anchor
+impl core::marker::Freeze for tamperlog::Anchor
+impl core::marker::Move for tamperlog::Anchor
+impl core::marker::Send for tamperlog::Anchor
+impl core::marker::Sync for tamperlog::Anchor
+impl core::marker::Unpin for tamperlog::Anchor
+impl core::marker::UnsafeUnpin for tamperlog::Anchor
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Anchor
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Anchor
+pub struct tamperlog::AnchorReport
+impl tamperlog::AnchorReport
+pub fn tamperlog::AnchorReport::anchor(&self) -> &tamperlog::Anchor
+pub fn tamperlog::AnchorReport::outcomes(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tamperlog::SinkOutcome)>
+pub fn tamperlog::AnchorReport::written(&self) -> usize
+impl core::clone::Clone for tamperlog::AnchorReport
+pub fn tamperlog::AnchorReport::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::AnchorReport
+pub fn tamperlog::AnchorReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::AnchorReport
+impl core::marker::Freeze for tamperlog::AnchorReport
+impl core::marker::Move for tamperlog::AnchorReport
+impl core::marker::Send for tamperlog::AnchorReport
+impl core::marker::Sync for tamperlog::AnchorReport
+impl core::marker::Unpin for tamperlog::AnchorReport
+impl core::marker::UnsafeUnpin for tamperlog::AnchorReport
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::AnchorReport
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::AnchorReport
+pub struct tamperlog::Chain
+impl tamperlog::Chain
+pub fn tamperlog::Chain::anchor(&self) -> core::option::Option<tamperlog::Anchor>
+pub fn tamperlog::Chain::append(&mut self, &tamperlog::Event) -> core::result::Result<&tamperlog::Record, tamperlog::Error>
+pub fn tamperlog::Chain::event(&self, tamperlog::EventType) -> tamperlog::EventBuilder
+pub fn tamperlog::Chain::export_jsonl(&self, &mut impl core::io::write::Write) -> core::result::Result<(), tamperlog::Error>
+pub fn tamperlog::Chain::id(&self) -> &tamperlog::ChainId
+pub fn tamperlog::Chain::new(tamperlog::ChainId, tamperlog::KeyRing) -> Self
+pub fn tamperlog::Chain::records(&self) -> &[tamperlog::Record]
+pub fn tamperlog::Chain::rotate_key(&mut self, u32, alloc::vec::Vec<u8>) -> core::result::Result<(), tamperlog::Error>
+pub fn tamperlog::Chain::tip(&self) -> core::option::Option<&tamperlog::Record>
+pub fn tamperlog::Chain::verify(&self) -> tamperlog::Verdict
+pub fn tamperlog::Chain::verify_with_anchors(&self, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>) -> core::result::Result<tamperlog::Verdict, tamperlog::Error>
+impl core::clone::Clone for tamperlog::Chain
+pub fn tamperlog::Chain::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::Chain
+pub fn tamperlog::Chain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::Chain
+impl core::marker::Freeze for tamperlog::Chain
+impl core::marker::Move for tamperlog::Chain
+impl core::marker::Send for tamperlog::Chain
+impl core::marker::Sync for tamperlog::Chain
+impl core::marker::Unpin for tamperlog::Chain
+impl core::marker::UnsafeUnpin for tamperlog::Chain
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Chain
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Chain
+pub struct tamperlog::ChainId(_)
+impl tamperlog::ChainId
+pub fn tamperlog::ChainId::as_str(&self) -> &str
+pub fn tamperlog::ChainId::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::ChainId
+pub fn tamperlog::ChainId::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::ChainId
+impl core::cmp::Ord for tamperlog::ChainId
+pub fn tamperlog::ChainId::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tamperlog::ChainId
+pub fn tamperlog::ChainId::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for tamperlog::ChainId
+pub fn tamperlog::ChainId::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::AsRef<str> for tamperlog::ChainId
+pub fn tamperlog::ChainId::as_ref(&self) -> &str
+impl core::convert::TryFrom<&str> for tamperlog::ChainId
+pub type tamperlog::ChainId::Error = tamperlog::Error
+pub fn tamperlog::ChainId::try_from(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::convert::TryFrom<alloc::string::String> for tamperlog::ChainId
+pub type tamperlog::ChainId::Error = tamperlog::Error
+pub fn tamperlog::ChainId::try_from(alloc::string::String) -> core::result::Result<Self, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::ChainId
+pub fn tamperlog::ChainId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::ChainId
+pub fn tamperlog::ChainId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::ChainId
+pub fn tamperlog::ChainId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for tamperlog::ChainId
+impl core::str::traits::FromStr for tamperlog::ChainId
+pub type tamperlog::ChainId::Err = tamperlog::Error
+pub fn tamperlog::ChainId::from_str(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::marker::Forget for tamperlog::ChainId
+impl core::marker::Freeze for tamperlog::ChainId
+impl core::marker::Move for tamperlog::ChainId
+impl core::marker::Send for tamperlog::ChainId
+impl core::marker::Sync for tamperlog::ChainId
+impl core::marker::Unpin for tamperlog::ChainId
+impl core::marker::UnsafeUnpin for tamperlog::ChainId
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::ChainId
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::ChainId
+pub struct tamperlog::Error
+impl tamperlog::Error
+pub fn tamperlog::Error::kind(&self) -> tamperlog::ErrorKind
+impl core::convert::From<core::io::error::Error> for tamperlog::Error
+pub fn tamperlog::Error::from(core::io::error::Error) -> Self
+impl core::error::Error for tamperlog::Error
+pub fn tamperlog::Error::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for tamperlog::Error
+pub fn tamperlog::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::Error
+pub fn tamperlog::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::Error
+impl core::marker::Freeze for tamperlog::Error
+impl core::marker::Move for tamperlog::Error
+impl core::marker::Send for tamperlog::Error
+impl core::marker::Sync for tamperlog::Error
+impl core::marker::Unpin for tamperlog::Error
+impl core::marker::UnsafeUnpin for tamperlog::Error
+impl !core::panic::unwind_safe::RefUnwindSafe for tamperlog::Error
+impl !core::panic::unwind_safe::UnwindSafe for tamperlog::Error
+pub struct tamperlog::Event
+impl tamperlog::Event
+pub fn tamperlog::Event::action(&self) -> &tamperlog::Action
+pub fn tamperlog::Event::actor(&self) -> &tamperlog::Actor
+pub fn tamperlog::Event::builder(tamperlog::ChainId, tamperlog::EventType) -> tamperlog::EventBuilder
+pub fn tamperlog::Event::chain_id(&self) -> &tamperlog::ChainId
+pub fn tamperlog::Event::event_type(&self) -> &tamperlog::EventType
+pub fn tamperlog::Event::time(&self) -> &tamperlog::EventTime
+impl core::clone::Clone for tamperlog::Event
+pub fn tamperlog::Event::clone(&self) -> Self
+impl core::cmp::PartialEq for tamperlog::Event
+pub fn tamperlog::Event::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::Event
+pub fn tamperlog::Event::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::Event
+impl core::marker::Forget for tamperlog::Event
+impl core::marker::Freeze for tamperlog::Event
+impl core::marker::Move for tamperlog::Event
+impl core::marker::Send for tamperlog::Event
+impl core::marker::Sync for tamperlog::Event
+impl core::marker::Unpin for tamperlog::Event
+impl core::marker::UnsafeUnpin for tamperlog::Event
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Event
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Event
+pub struct tamperlog::EventBuilder
+impl tamperlog::EventBuilder
+pub fn tamperlog::EventBuilder::action(self, tamperlog::Action) -> Self
+pub fn tamperlog::EventBuilder::actor(self, tamperlog::Actor) -> Self
+pub fn tamperlog::EventBuilder::build(self) -> core::result::Result<tamperlog::Event, tamperlog::Error>
+pub fn tamperlog::EventBuilder::payload(self, impl serde_core::ser::Serialize) -> Self
+pub fn tamperlog::EventBuilder::time(self, tamperlog::EventTime) -> Self
+impl core::clone::Clone for tamperlog::EventBuilder
+pub fn tamperlog::EventBuilder::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::EventBuilder
+pub fn tamperlog::EventBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::EventBuilder
+impl core::marker::Freeze for tamperlog::EventBuilder
+impl core::marker::Move for tamperlog::EventBuilder
+impl core::marker::Send for tamperlog::EventBuilder
+impl core::marker::Sync for tamperlog::EventBuilder
+impl core::marker::Unpin for tamperlog::EventBuilder
+impl core::marker::UnsafeUnpin for tamperlog::EventBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::EventBuilder
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::EventBuilder
+pub struct tamperlog::EventTime(_)
+impl tamperlog::EventTime
+pub fn tamperlog::EventTime::as_str(&self) -> &str
+pub fn tamperlog::EventTime::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, tamperlog::Error>
+impl tamperlog::EventTime
+pub fn tamperlog::EventTime::now() -> Self
+impl core::clone::Clone for tamperlog::EventTime
+pub fn tamperlog::EventTime::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::EventTime
+impl core::cmp::Ord for tamperlog::EventTime
+pub fn tamperlog::EventTime::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tamperlog::EventTime
+pub fn tamperlog::EventTime::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for tamperlog::EventTime
+pub fn tamperlog::EventTime::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::AsRef<str> for tamperlog::EventTime
+pub fn tamperlog::EventTime::as_ref(&self) -> &str
+impl core::convert::TryFrom<&str> for tamperlog::EventTime
+pub type tamperlog::EventTime::Error = tamperlog::Error
+pub fn tamperlog::EventTime::try_from(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::convert::TryFrom<alloc::string::String> for tamperlog::EventTime
+pub type tamperlog::EventTime::Error = tamperlog::Error
+pub fn tamperlog::EventTime::try_from(alloc::string::String) -> core::result::Result<Self, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::EventTime
+pub fn tamperlog::EventTime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::EventTime
+pub fn tamperlog::EventTime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::EventTime
+pub fn tamperlog::EventTime::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for tamperlog::EventTime
+impl core::str::traits::FromStr for tamperlog::EventTime
+pub type tamperlog::EventTime::Err = tamperlog::Error
+pub fn tamperlog::EventTime::from_str(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::marker::Forget for tamperlog::EventTime
+impl core::marker::Freeze for tamperlog::EventTime
+impl core::marker::Move for tamperlog::EventTime
+impl core::marker::Send for tamperlog::EventTime
+impl core::marker::Sync for tamperlog::EventTime
+impl core::marker::Unpin for tamperlog::EventTime
+impl core::marker::UnsafeUnpin for tamperlog::EventTime
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::EventTime
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::EventTime
+pub struct tamperlog::EventType(_)
+impl tamperlog::EventType
+pub fn tamperlog::EventType::as_str(&self) -> &str
+pub fn tamperlog::EventType::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::EventType
+pub fn tamperlog::EventType::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::EventType
+impl core::cmp::Ord for tamperlog::EventType
+pub fn tamperlog::EventType::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tamperlog::EventType
+pub fn tamperlog::EventType::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for tamperlog::EventType
+pub fn tamperlog::EventType::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::AsRef<str> for tamperlog::EventType
+pub fn tamperlog::EventType::as_ref(&self) -> &str
+impl core::convert::TryFrom<&str> for tamperlog::EventType
+pub type tamperlog::EventType::Error = tamperlog::Error
+pub fn tamperlog::EventType::try_from(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::convert::TryFrom<alloc::string::String> for tamperlog::EventType
+pub type tamperlog::EventType::Error = tamperlog::Error
+pub fn tamperlog::EventType::try_from(alloc::string::String) -> core::result::Result<Self, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::EventType
+pub fn tamperlog::EventType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::EventType
+pub fn tamperlog::EventType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tamperlog::EventType
+pub fn tamperlog::EventType::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for tamperlog::EventType
+impl core::str::traits::FromStr for tamperlog::EventType
+pub type tamperlog::EventType::Err = tamperlog::Error
+pub fn tamperlog::EventType::from_str(&str) -> core::result::Result<Self, tamperlog::Error>
+impl core::marker::Forget for tamperlog::EventType
+impl core::marker::Freeze for tamperlog::EventType
+impl core::marker::Move for tamperlog::EventType
+impl core::marker::Send for tamperlog::EventType
+impl core::marker::Sync for tamperlog::EventType
+impl core::marker::Unpin for tamperlog::EventType
+impl core::marker::UnsafeUnpin for tamperlog::EventType
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::EventType
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::EventType
+pub struct tamperlog::ExportReader<R>
+impl tamperlog::ExportReader<alloc::io::buffered::bufreader::BufReader<std::fs::File>>
+pub fn tamperlog::ExportReader<alloc::io::buffered::bufreader::BufReader<std::fs::File>>::open(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tamperlog::Error>
+impl<R: alloc::io::buf_read::BufRead> tamperlog::ExportReader<R>
+pub fn tamperlog::ExportReader<R>::chain_id(&self) -> &tamperlog::ChainId
+pub fn tamperlog::ExportReader<R>::new(R) -> core::result::Result<Self, tamperlog::Error>
+impl<R: alloc::io::buf_read::BufRead> core::iter::traits::iterator::Iterator for tamperlog::ExportReader<R>
+pub type tamperlog::ExportReader<R>::Item = core::result::Result<tamperlog::Record, tamperlog::Error>
+pub fn tamperlog::ExportReader<R>::next(&mut self) -> core::option::Option<Self::Item>
+impl<R> core::fmt::Debug for tamperlog::ExportReader<R>
+pub fn tamperlog::ExportReader<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R> core::marker::Forget for tamperlog::ExportReader<R>
+impl<R> core::marker::Freeze for tamperlog::ExportReader<R> where R: core::marker::Freeze
+impl<R> core::marker::Move for tamperlog::ExportReader<R>
+impl<R> core::marker::Send for tamperlog::ExportReader<R> where R: core::marker::Send
+impl<R> core::marker::Sync for tamperlog::ExportReader<R> where R: core::marker::Sync
+impl<R> core::marker::Unpin for tamperlog::ExportReader<R> where R: core::marker::Unpin
+impl<R> core::marker::UnsafeUnpin for tamperlog::ExportReader<R> where R: core::marker::UnsafeUnpin
+impl<R> core::panic::unwind_safe::RefUnwindSafe for tamperlog::ExportReader<R> where R: core::panic::unwind_safe::RefUnwindSafe
+impl<R> core::panic::unwind_safe::UnwindSafe for tamperlog::ExportReader<R> where R: core::panic::unwind_safe::UnwindSafe
+pub struct tamperlog::FileSink
+impl tamperlog::FileSink
+pub fn tamperlog::FileSink::new(impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn tamperlog::FileSink::path(&self) -> &std::path::Path
+impl core::clone::Clone for tamperlog::FileSink
+pub fn tamperlog::FileSink::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::FileSink
+pub fn tamperlog::FileSink::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl tamperlog::AnchorSink for tamperlog::FileSink
+pub fn tamperlog::FileSink::name(&self) -> &str
+pub fn tamperlog::FileSink::write(&self, &tamperlog::Anchor) -> core::result::Result<(), tamperlog::Error>
+impl core::marker::Forget for tamperlog::FileSink
+impl core::marker::Freeze for tamperlog::FileSink
+impl core::marker::Move for tamperlog::FileSink
+impl core::marker::Send for tamperlog::FileSink
+impl core::marker::Sync for tamperlog::FileSink
+impl core::marker::Unpin for tamperlog::FileSink
+impl core::marker::UnsafeUnpin for tamperlog::FileSink
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::FileSink
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::FileSink
+pub struct tamperlog::HealthComponent<'a>
+impl<'a> tamperlog::HealthComponent<'a>
+pub fn tamperlog::HealthComponent<'a>::detail(&self) -> core::option::Option<&'a str>
+pub fn tamperlog::HealthComponent<'a>::is_critical(&self) -> bool
+pub fn tamperlog::HealthComponent<'a>::name(&self) -> &'a str
+pub fn tamperlog::HealthComponent<'a>::status(&self) -> tamperlog::HealthStatus
+impl<'a> core::clone::Clone for tamperlog::HealthComponent<'a>
+pub fn tamperlog::HealthComponent<'a>::clone(&self) -> Self
+impl<'a> core::cmp::Eq for tamperlog::HealthComponent<'a>
+impl<'a> core::cmp::PartialEq for tamperlog::HealthComponent<'a>
+pub fn tamperlog::HealthComponent<'a>::eq(&self, &Self) -> bool
+impl<'a> core::fmt::Debug for tamperlog::HealthComponent<'a>
+pub fn tamperlog::HealthComponent<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::StructuralPartialEq for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Forget for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Freeze for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Move for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Send for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Sync for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::Unpin for tamperlog::HealthComponent<'a>
+impl<'a> core::marker::UnsafeUnpin for tamperlog::HealthComponent<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tamperlog::HealthComponent<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tamperlog::HealthComponent<'a>
+pub struct tamperlog::HealthReport
+impl tamperlog::HealthReport
+pub fn tamperlog::HealthReport::components(&self) -> impl core::iter::traits::iterator::Iterator<Item = tamperlog::HealthComponent<'_>>
+pub fn tamperlog::HealthReport::status(&self) -> tamperlog::HealthStatus
+impl core::clone::Clone for tamperlog::HealthReport
+pub fn tamperlog::HealthReport::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::HealthReport
+pub fn tamperlog::HealthReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::HealthReport
+impl core::marker::Freeze for tamperlog::HealthReport
+impl core::marker::Move for tamperlog::HealthReport
+impl core::marker::Send for tamperlog::HealthReport
+impl core::marker::Sync for tamperlog::HealthReport
+impl core::marker::Unpin for tamperlog::HealthReport
+impl core::marker::UnsafeUnpin for tamperlog::HealthReport
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::HealthReport
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::HealthReport
+pub struct tamperlog::KeyRing
+impl tamperlog::KeyRing
+pub fn tamperlog::KeyRing::current_epoch(&self) -> u32
+pub fn tamperlog::KeyRing::insert(&mut self, u32, alloc::vec::Vec<u8>) -> core::result::Result<(), tamperlog::Error>
+pub fn tamperlog::KeyRing::new() -> Self
+pub fn tamperlog::KeyRing::parse(&str) -> core::result::Result<Self, tamperlog::Error>
+pub fn tamperlog::KeyRing::with_key(self, u32, alloc::vec::Vec<u8>) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::KeyRing
+pub fn tamperlog::KeyRing::clone(&self) -> Self
+impl core::default::Default for tamperlog::KeyRing
+pub fn tamperlog::KeyRing::default() -> Self
+impl core::fmt::Debug for tamperlog::KeyRing
+pub fn tamperlog::KeyRing::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::KeyRing
+impl core::marker::Freeze for tamperlog::KeyRing
+impl core::marker::Move for tamperlog::KeyRing
+impl core::marker::Send for tamperlog::KeyRing
+impl core::marker::Sync for tamperlog::KeyRing
+impl core::marker::Unpin for tamperlog::KeyRing
+impl core::marker::UnsafeUnpin for tamperlog::KeyRing
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::KeyRing
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::KeyRing
+pub struct tamperlog::PgStore
+impl tamperlog::PgStore
+pub const tamperlog::PgStore::MAX_BATCH: usize
+pub const tamperlog::PgStore::MIGRATION_SQL: &str
+pub async fn tamperlog::PgStore::anchor(&self, &tamperlog::ChainId) -> core::result::Result<core::option::Option<tamperlog::AnchorReport>, tamperlog::Error>
+pub async fn tamperlog::PgStore::append(&self, &tamperlog::Event) -> core::result::Result<tamperlog::Record, tamperlog::Error>
+pub async fn tamperlog::PgStore::append_batch(&self, &[tamperlog::Event]) -> core::result::Result<alloc::vec::Vec<tamperlog::Record>, tamperlog::Error>
+pub fn tamperlog::PgStore::builder(impl core::convert::Into<alloc::string::String>) -> tamperlog::PgStoreBuilder
+pub async fn tamperlog::PgStore::connect(&str, tamperlog::KeyRing) -> core::result::Result<Self, tamperlog::Error>
+pub async fn tamperlog::PgStore::export_jsonl(&self, &tamperlog::ChainId, &mut impl core::io::write::Write) -> core::result::Result<u64, tamperlog::Error>
+pub async fn tamperlog::PgStore::health(&self, &tamperlog::ChainId, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>) -> tamperlog::HealthReport
+pub async fn tamperlog::PgStore::migrate(&self) -> core::result::Result<(), tamperlog::Error>
+pub async fn tamperlog::PgStore::tip(&self, &tamperlog::ChainId) -> core::result::Result<core::option::Option<tamperlog::Record>, tamperlog::Error>
+pub async fn tamperlog::PgStore::verify(&self, &tamperlog::ChainId, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>) -> core::result::Result<tamperlog::Verdict, tamperlog::Error>
+pub async fn tamperlog::PgStore::verify_with(&self, &tamperlog::Verifier) -> core::result::Result<tamperlog::Verdict, tamperlog::Error>
+impl core::fmt::Debug for tamperlog::PgStore
+pub fn tamperlog::PgStore::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::PgStore
+impl core::marker::Freeze for tamperlog::PgStore
+impl core::marker::Move for tamperlog::PgStore
+impl core::marker::Send for tamperlog::PgStore
+impl core::marker::Sync for tamperlog::PgStore
+impl core::marker::Unpin for tamperlog::PgStore
+impl core::marker::UnsafeUnpin for tamperlog::PgStore
+impl !core::panic::unwind_safe::RefUnwindSafe for tamperlog::PgStore
+impl !core::panic::unwind_safe::UnwindSafe for tamperlog::PgStore
+pub struct tamperlog::PgStoreBuilder
+impl tamperlog::PgStoreBuilder
+pub fn tamperlog::PgStoreBuilder::anchor_cooldown(self, core::time::Duration) -> Self
+pub fn tamperlog::PgStoreBuilder::anchor_failure_threshold(self, u32) -> Self
+pub fn tamperlog::PgStoreBuilder::anchor_write_timeout(self, core::time::Duration) -> Self
+pub fn tamperlog::PgStoreBuilder::append_attempts(self, u32) -> Self
+pub async fn tamperlog::PgStoreBuilder::connect(self) -> core::result::Result<tamperlog::PgStore, tamperlog::Error>
+pub fn tamperlog::PgStoreBuilder::keys(self, tamperlog::KeyRing) -> Self
+pub fn tamperlog::PgStoreBuilder::max_connections(self, u32) -> Self
+pub fn tamperlog::PgStoreBuilder::min_epoch(self, u32) -> Self
+pub fn tamperlog::PgStoreBuilder::page_size(self, u32) -> Self
+pub fn tamperlog::PgStoreBuilder::sink(self, impl tamperlog::AnchorSink + 'static) -> Self
+impl core::fmt::Debug for tamperlog::PgStoreBuilder
+pub fn tamperlog::PgStoreBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::PgStoreBuilder
+impl core::marker::Freeze for tamperlog::PgStoreBuilder
+impl core::marker::Move for tamperlog::PgStoreBuilder
+impl core::marker::Send for tamperlog::PgStoreBuilder
+impl core::marker::Sync for tamperlog::PgStoreBuilder
+impl core::marker::Unpin for tamperlog::PgStoreBuilder
+impl core::marker::UnsafeUnpin for tamperlog::PgStoreBuilder
+impl !core::panic::unwind_safe::RefUnwindSafe for tamperlog::PgStoreBuilder
+impl !core::panic::unwind_safe::UnwindSafe for tamperlog::PgStoreBuilder
+pub struct tamperlog::Record
+impl tamperlog::Record
+pub fn tamperlog::Record::action(&self) -> &str
+pub fn tamperlog::Record::actor(&self) -> &str
+pub fn tamperlog::Record::chain_id(&self) -> &str
+pub fn tamperlog::Record::event_hash(&self) -> &str
+pub fn tamperlog::Record::event_time(&self) -> &str
+pub fn tamperlog::Record::event_type(&self) -> &str
+pub fn tamperlog::Record::key_epoch(&self) -> u32
+pub fn tamperlog::Record::payload_hash(&self) -> &str
+pub fn tamperlog::Record::payload_json(&self) -> &str
+pub fn tamperlog::Record::prev_hash(&self) -> core::option::Option<&str>
+pub fn tamperlog::Record::row_id(&self) -> u64
+pub fn tamperlog::Record::seal(&tamperlog::Event, core::option::Option<&tamperlog::Record>, &tamperlog::KeyRing) -> core::result::Result<tamperlog::Record, tamperlog::Error>
+impl core::clone::Clone for tamperlog::Record
+pub fn tamperlog::Record::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::Record
+impl core::cmp::PartialEq for tamperlog::Record
+pub fn tamperlog::Record::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::Record
+pub fn tamperlog::Record::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::Record
+impl core::marker::Forget for tamperlog::Record
+impl core::marker::Freeze for tamperlog::Record
+impl core::marker::Move for tamperlog::Record
+impl core::marker::Send for tamperlog::Record
+impl core::marker::Sync for tamperlog::Record
+impl core::marker::Unpin for tamperlog::Record
+impl core::marker::UnsafeUnpin for tamperlog::Record
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Record
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Record
+pub struct tamperlog::Verifier
+impl tamperlog::Verifier
+pub fn tamperlog::Verifier::chain_id(&self) -> &tamperlog::ChainId
+pub fn tamperlog::Verifier::min_epoch(self, u32) -> Self
+pub fn tamperlog::Verifier::new(tamperlog::ChainId, tamperlog::KeyRing) -> Self
+pub fn tamperlog::Verifier::resume_from(self, tamperlog::Anchor) -> Self
+pub fn tamperlog::Verifier::try_verify<E>(&self, impl core::iter::traits::collect::IntoIterator<Item = core::result::Result<tamperlog::Record, E>>) -> core::result::Result<tamperlog::Verdict, E>
+pub fn tamperlog::Verifier::verify(&self, impl core::iter::traits::collect::IntoIterator<Item = tamperlog::Record>) -> tamperlog::Verdict
+pub fn tamperlog::Verifier::with_anchors<I: core::iter::traits::collect::IntoIterator<Item = tamperlog::Anchor>>(self, I) -> core::result::Result<Self, tamperlog::Error>
+impl core::clone::Clone for tamperlog::Verifier
+pub fn tamperlog::Verifier::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::Verifier
+pub fn tamperlog::Verifier::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::Verifier
+impl core::marker::Freeze for tamperlog::Verifier
+impl core::marker::Move for tamperlog::Verifier
+impl core::marker::Send for tamperlog::Verifier
+impl core::marker::Sync for tamperlog::Verifier
+impl core::marker::Unpin for tamperlog::Verifier
+impl core::marker::UnsafeUnpin for tamperlog::Verifier
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Verifier
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::Verifier
+pub trait tamperlog::AnchorSink: core::marker::Send + core::marker::Sync
+pub fn tamperlog::AnchorSink::name(&self) -> &str
+pub fn tamperlog::AnchorSink::write(&self, &tamperlog::Anchor) -> core::result::Result<(), tamperlog::Error>
+impl tamperlog::AnchorSink for tamperlog::FileSink
+pub fn tamperlog::FileSink::name(&self) -> &str
+pub fn tamperlog::FileSink::write(&self, &tamperlog::Anchor) -> core::result::Result<(), tamperlog::Error>
