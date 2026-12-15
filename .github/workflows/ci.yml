@@ -1,7 +1,9 @@
 name: CI
 
+# Pull requests run here once; main runs again after a merge.
 on:
   push:
+    branches: ["main"]
   pull_request:
 
 env:
