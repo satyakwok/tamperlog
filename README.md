@@ -22,6 +22,8 @@ tamperlog keeps your audit log in exactly this way, inside Postgres or in memory
 
 <p align="center"><img src="https://raw.githubusercontent.com/satyakwok/tamperlog/main/assets/demo.gif" alt="Terminal demo: tamperlog verify reports OK, then BROKEN at row 3 after an edit, then TRUNCATED after the last rows are deleted" width="800"></p>
 
+<details><summary>Text version</summary>
+
 ```text
 $ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
 OK: 5 rows, last hash dd692586...a1803e
@@ -30,6 +32,8 @@ BROKEN at row 3: payload hash mismatch
 $ sed -i '5,6d' chain.jsonl            # or delete rows 4 and 5
 TRUNCATED: anchored row 5 (hash dd692586...a1803e) is missing
 ```
+
+</details>
 
 ## Why tamperlog
 
