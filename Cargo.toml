@@ -7,8 +7,11 @@ authors = ["Satya Kwik Pianto"]
 description = "Postgres-native, honest tamper-evident audit log: hash chains, keyed epochs, tip anchors, offline verification."
 license = "MIT OR Apache-2.0"
 readme = "README.md"
+repository = "https://github.com/satyakwok/tamperlog"
+homepage = "https://github.com/satyakwok/tamperlog"
+documentation = "https://docs.rs/tamperlog"
 keywords = ["audit", "tamper-evident", "hash-chain", "postgres", "hmac"]
-categories = ["cryptography", "database"]
+categories = ["cryptography", "database", "command-line-utilities"]
 publish = false
 
 [features]
