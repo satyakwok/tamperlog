@@ -9,7 +9,8 @@
 //! The crate is explicit about what it does NOT detect; see the README.
 //!
 //! Layout:
-//! - [`record`]: the event you append and the stored [`Record`].
+//! - [`Chain`]: high-level in-memory chain that tracks row ids and hashes.
+//! - [`record`]: the event you append, the stored [`Record`] and low-level `seal`.
 //! - [`canonical`]: the v1 canonical encoding (documented byte format).
 //! - [`keys`]: key epochs and the event hash (SHA-256 for epoch 0, HMAC-SHA256 after).
 //! - [`verify`]: streaming verification returning a precise [`Verdict`].
@@ -24,6 +25,7 @@ pub mod anchor;
 #[cfg(feature = "anchorer")]
 pub mod anchorer;
 pub mod canonical;
+pub mod chain;
 pub mod error;
 pub mod jsonl;
 pub mod keys;
@@ -33,6 +35,7 @@ pub mod record;
 pub mod verify;
 
 pub use anchor::{Anchor, AnchorSink, FileSink};
+pub use chain::Chain;
 pub use error::Error;
 pub use keys::KeyRing;
 pub use record::{Event, Record};

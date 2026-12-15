@@ -21,7 +21,8 @@ use crate::verify::{Verdict, Verifier};
 use reliakit_backoff::{Backoff, equal_jitter};
 use reliakit_health::HealthReport;
 use reliakit_retry::{RetryError, RetryPolicy, retry_async};
-use sqlx::postgres::{PgPool, PgRow};
+pub use sqlx::postgres::PgPool;
+use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use std::hash::BuildHasher;
 use std::io::Write;
@@ -66,6 +67,14 @@ impl PgStore {
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {
         self.retry = policy;
         self
+    }
+
+    /// Attach anchor sinks with the default [`AnchorerConfig`].
+    pub fn with_sinks(self, sinks: Vec<std::sync::Arc<dyn crate::AnchorSink>>) -> Self {
+        self.with_anchorer(Anchorer::new(
+            sinks,
+            crate::anchorer::AnchorerConfig::default(),
+        ))
     }
 
     /// Attach anchor sinks.
