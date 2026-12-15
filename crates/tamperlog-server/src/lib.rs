@@ -543,7 +543,14 @@ async fn get_verify(
 ) -> Result<Response, ApiError> {
     let chain = chain(&raw)?;
     let anchors = match &state.anchor_file {
-        Some(p) if p.exists() => Anchor::read_file(p).map_err(ApiError::internal)?,
+        Some(p) if p.exists() => Anchor::read_file(p).map_err(|e| {
+            eprintln!("anchors file cannot be read: {e}");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "anchors_unreadable",
+                format!("the anchors file cannot be read or parsed: {e}"),
+            )
+        })?,
         _ => Vec::new(),
     };
     let report = match state.store.verify(&chain, anchors).await {

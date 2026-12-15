@@ -171,6 +171,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VerifyReport" }
         "401": { $ref: "#/components/responses/Error" }
+        "500":
+          description: |
+            `anchors_unreadable`: the server's anchors file
+            (`TAMPERLOG_ANCHOR_FILE`) exists but cannot be read or parsed. The
+            chain was not verified. The message says what is wrong with the
+            file. Fix or restore the file from its off-site copy.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
+              example:
+                error:
+                  code: anchors_unreadable
+                  message: "the anchors file cannot be read or parsed: line 2: expected value at line 1 column 1"
         "503": { $ref: "#/components/responses/Error" }
   /v1/chains/{chain}/export:
     get:
@@ -202,20 +215,29 @@ components:
       description: An error.
       content:
         application/json:
-          schema:
-            type: object
-            properties:
-              error:
-                type: object
-                properties:
-                  code:
-                    type: string
-                    description: |
-                      invalid_request, invalid_event, unauthorized,
-                      batch_too_large, idempotency_key_reused, no_anchor_sink,
-                      not_found, unavailable
-                  message: { type: string }
+          schema: { $ref: "#/components/schemas/ErrorBody" }
   schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_request
+                - invalid_event
+                - unauthorized
+                - batch_too_large
+                - idempotency_key_reused
+                - no_anchor_sink
+                - anchors_unreadable
+                - not_found
+                - unavailable
+            message: { type: string }
     EventIn:
       type: object
       required: [event_type, actor, action]

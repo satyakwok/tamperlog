@@ -351,3 +351,42 @@ async fn idempotency_key() {
     let (_, b, _) = call(&app, "GET", &format!("/v1/chains/{id}/verify"), None, &[]).await;
     assert_eq!(json_of(&b)["result"], "ok");
 }
+
+#[tokio::test]
+async fn anchors_unreadable() {
+    // The anchors file is read before the database, so no database is needed.
+    let dir = std::env::temp_dir().join(format!("tamperlog-anchors-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let garbage = dir.join("anchors.jsonl");
+    std::fs::write(
+        &garbage,
+        "{\"format\":\"tamperlog.anchors\",\"version\":1}\nnot json\n",
+    )
+    .unwrap();
+    let no_header = dir.join("no-header.jsonl");
+    std::fs::write(&no_header, "").unwrap();
+    let a_directory = dir.join("sub");
+    std::fs::create_dir_all(&a_directory).unwrap();
+
+    for path in [garbage, no_header, a_directory] {
+        let c = Config {
+            anchor_file: Some(path.clone()),
+            ..config()
+        };
+        let app = app(&c, lazy_pool(), keys()).unwrap();
+        let (s, b, _) = call(&app, "GET", "/v1/chains/billing/verify", None, &[]).await;
+        assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{}", path.display());
+        let e = json_of(&b);
+        assert_eq!(e["error"]["code"], "anchors_unreadable", "{e}");
+        let message = e["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("the anchors file cannot be read or parsed: "),
+            "{message}"
+        );
+        assert!(
+            !message.contains(dir.to_str().unwrap()),
+            "no server paths: {message}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

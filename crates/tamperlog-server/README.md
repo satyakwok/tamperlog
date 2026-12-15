@@ -84,6 +84,8 @@ The database connection supports TLS: add `?sslmode=require` (or
 ## Anchors
 
 `POST .../anchor` writes to `TAMPERLOG_ANCHOR_FILE`, and `GET .../verify`
-checks against it. Call the anchor route on a schedule, and copy the file to
+checks against it. If the file exists but cannot be read or parsed, verify
+answers 500 with code `anchors_unreadable` and a message saying what is
+wrong, instead of a verdict. Call the anchor route on a schedule, and copy the file to
 storage the database owner cannot rewrite. A file on the database host does
 not protect against its administrator.
