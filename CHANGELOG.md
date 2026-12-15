@@ -38,6 +38,13 @@ the project uses Semantic Versioning.
 - `SPEC.md`: hash format, file formats and the verification algorithm with
   every verdict. `tools/verify.py` implements it in Python (standard library
   only) and is checked against every vector and the CLI.
+- `ExportCheck` and `VerifyReport`: the checks of `tamperlog verify` as a
+  library, with the same exit codes and `--json` output; `Anchor::read`
+  reads anchors from any reader.
+- `tamperlog-server`: HTTP API for appending (one event or a batch, with
+  `Idempotency-Key`), paging, tip, anchoring, verifying and exporting
+  chains. Bearer token required, limits on body size, batch size and
+  request time; OpenAPI description, Dockerfile and compose file.
 - Shared verification vectors (`tests/vectors/verify/`): exports, anchors and
   the expected `verify --json` output for every verdict and reason.
 - Payloads are stored exactly as given. Secret redaction (the rules of the

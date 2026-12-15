@@ -1,0 +1,7 @@
+target
+fuzz
+.git
+.demo-bin
+**/*.jsonl
+!crates/tamperlog/tests/vectors/**/*.jsonl
+PROGRESS.md

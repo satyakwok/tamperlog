@@ -17,6 +17,8 @@
 //! - [`Anchor`], [`AnchorSink`], [`FileSink`]: tip anchors kept outside the
 //!   database.
 //! - [`ExportReader`]: reads chain exports, the input of `tamperlog verify`.
+//! - [`ExportCheck`]: the checks of `tamperlog verify` on one export, giving
+//!   a [`VerifyReport`] with its exit code and `--json` output.
 //!
 //! See `STABILITY.md` for what is covered by semver (hash format, file
 //! formats, CLI exit codes).
@@ -54,6 +56,7 @@ mod keys;
 #[cfg(feature = "postgres")]
 mod pg;
 mod record;
+mod report;
 #[cfg(test)]
 mod vectors;
 mod verify;
@@ -65,6 +68,7 @@ pub use ids::{Action, Actor, ChainId, EventTime, EventType};
 pub use jsonl::ExportReader;
 pub use keys::KeyRing;
 pub use record::{Event, EventBuilder, Record};
+pub use report::{ExportCheck, VerifyReport};
 pub use verify::{BreakReason, Verdict, Verifier};
 
 #[cfg(feature = "postgres")]

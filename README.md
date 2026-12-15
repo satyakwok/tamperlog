@@ -66,6 +66,16 @@ chain.append(&paid)?;
 println!("{}", chain.verify()); // OK: 1 row, last hash 9c1f...
 ```
 
+## Use it from anywhere
+
+| From | Use |
+|---|---|
+| Rust | the `tamperlog` crate: `Chain` in memory, `PgStore` in Postgres |
+| Any language, over HTTP | [`tamperlog-server`](crates/tamperlog-server): append, read, anchor, verify, export |
+| Any storage | `Record::to_json` and `Record::from_json`: one line per record, verify with `Verifier` |
+| A shell | `tamperlog verify` on an export, no database needed |
+| Python, no build step | [`tools/verify.py`](tools/verify.py), standard library only |
+
 ## Payload rules
 
 - No floats: store money as integer minor units (`1999` cents) or as strings.

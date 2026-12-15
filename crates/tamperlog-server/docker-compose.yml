@@ -1,0 +1,40 @@
+# Local trial: tamperlog-server with Postgres.
+#
+#   export TAMPERLOG_TOKEN=$(openssl rand -hex 32)
+#   export TAMPERLOG_KEYS=1:$(openssl rand -hex 32)
+#   docker compose -f crates/tamperlog-server/docker-compose.yml up --build
+#
+# The anchors file lives in a volume here so the example is self-contained.
+# In production, anchor to storage the database owner cannot rewrite.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 20
+
+  server:
+    build:
+      context: ../..
+      dockerfile: crates/tamperlog-server/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
+      TAMPERLOG_TOKEN: ${TAMPERLOG_TOKEN:?set TAMPERLOG_TOKEN}
+      TAMPERLOG_KEYS: ${TAMPERLOG_KEYS:?set TAMPERLOG_KEYS}
+      TAMPERLOG_ANCHOR_FILE: /anchors/anchors.jsonl
+    volumes:
+      - anchors:/anchors
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
+  anchors:

@@ -96,8 +96,18 @@ impl Anchor {
     /// Read every anchor from an anchors file (`tamperlog.anchors` version 1,
     /// as written by [`FileSink`]). Each line has size and depth limits.
     pub fn read_file(path: impl AsRef<Path>) -> Result<Vec<Anchor>, Error> {
-        let f = std::fs::File::open(path)?;
-        let mut lines = LineReader::new(BufReader::new(f));
+        Self::read(BufReader::new(std::fs::File::open(path)?))
+    }
+
+    /// Read every anchor from an anchors file's contents, header included.
+    ///
+    /// ```
+    /// let text = "{\"format\":\"tamperlog.anchors\",\"version\":1}\n";
+    /// assert!(tamperlog::Anchor::read(text.as_bytes())?.is_empty());
+    /// # Ok::<(), tamperlog::Error>(())
+    /// ```
+    pub fn read(reader: impl std::io::BufRead) -> Result<Vec<Anchor>, Error> {
+        let mut lines = LineReader::new(reader);
         lines.header(ANCHORS_FORMAT)?;
         let mut out = Vec::new();
         while let Some(wire) = lines.next_as::<AnchorWire>() {

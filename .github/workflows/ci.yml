@@ -51,6 +51,24 @@ jobs:
       # vector and agree with the CLI on every case.
       - run: python3 -I tools/verify.py vectors crates/tamperlog/tests/vectors --cli target/debug/tamperlog
 
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: crates/tamperlog-server/Dockerfile
+          push: false
+          tags: tamperlog-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npx -y @redocly/cli@2 lint crates/tamperlog-server/openapi.yaml
+
   docs:
     runs-on: ubuntu-latest
     steps:

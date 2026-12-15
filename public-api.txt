@@ -229,6 +229,7 @@ pub fn tamperlog::Anchor::event_hash(&self) -> &str
 pub fn tamperlog::Anchor::for_record(&tamperlog::Record) -> Self
 pub fn tamperlog::Anchor::from_json(&str) -> core::result::Result<Self, tamperlog::Error>
 pub fn tamperlog::Anchor::key_epoch(&self) -> u32
+pub fn tamperlog::Anchor::read(impl alloc::io::buf_read::BufRead) -> core::result::Result<alloc::vec::Vec<tamperlog::Anchor>, tamperlog::Error>
 pub fn tamperlog::Anchor::read_file(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<alloc::vec::Vec<tamperlog::Anchor>, tamperlog::Error>
 pub fn tamperlog::Anchor::row_id(&self) -> u64
 pub fn tamperlog::Anchor::to_json(&self) -> alloc::string::String
@@ -480,6 +481,27 @@ impl core::marker::Unpin for tamperlog::EventType
 impl core::marker::UnsafeUnpin for tamperlog::EventType
 impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::EventType
 impl core::panic::unwind_safe::UnwindSafe for tamperlog::EventType
+pub struct tamperlog::ExportCheck
+impl tamperlog::ExportCheck
+pub fn tamperlog::ExportCheck::anchors(self, alloc::vec::Vec<tamperlog::Anchor>) -> Self
+pub fn tamperlog::ExportCheck::expect_chain(self, &tamperlog::ChainId) -> Self
+pub fn tamperlog::ExportCheck::input_name(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tamperlog::ExportCheck::min_epoch(self, u32) -> Self
+pub fn tamperlog::ExportCheck::new(tamperlog::KeyRing) -> Self
+pub fn tamperlog::ExportCheck::run(self, impl alloc::io::buf_read::BufRead) -> tamperlog::VerifyReport
+impl core::clone::Clone for tamperlog::ExportCheck
+pub fn tamperlog::ExportCheck::clone(&self) -> Self
+impl core::fmt::Debug for tamperlog::ExportCheck
+pub fn tamperlog::ExportCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for tamperlog::ExportCheck
+impl core::marker::Freeze for tamperlog::ExportCheck
+impl core::marker::Move for tamperlog::ExportCheck
+impl core::marker::Send for tamperlog::ExportCheck
+impl core::marker::Sync for tamperlog::ExportCheck
+impl core::marker::Unpin for tamperlog::ExportCheck
+impl core::marker::UnsafeUnpin for tamperlog::ExportCheck
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::ExportCheck
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::ExportCheck
 pub struct tamperlog::ExportReader<R>
 impl tamperlog::ExportReader<alloc::io::buffered::bufreader::BufReader<std::fs::File>>
 pub fn tamperlog::ExportReader<alloc::io::buffered::bufreader::BufReader<std::fs::File>>::open(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tamperlog::Error>
@@ -693,6 +715,33 @@ impl core::marker::Unpin for tamperlog::Verifier
 impl core::marker::UnsafeUnpin for tamperlog::Verifier
 impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::Verifier
 impl core::panic::unwind_safe::UnwindSafe for tamperlog::Verifier
+pub struct tamperlog::VerifyReport
+impl tamperlog::VerifyReport
+pub fn tamperlog::VerifyReport::exit_code(&self) -> u8
+pub fn tamperlog::VerifyReport::for_verdict(&tamperlog::ChainId, &tamperlog::Verdict) -> Self
+pub fn tamperlog::VerifyReport::input_error(core::option::Option<&str>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tamperlog::VerifyReport::is_ok(&self) -> bool
+pub fn tamperlog::VerifyReport::result(&self) -> &str
+pub fn tamperlog::VerifyReport::to_json(&self) -> alloc::string::String
+impl core::clone::Clone for tamperlog::VerifyReport
+pub fn tamperlog::VerifyReport::clone(&self) -> Self
+impl core::cmp::Eq for tamperlog::VerifyReport
+impl core::cmp::PartialEq for tamperlog::VerifyReport
+pub fn tamperlog::VerifyReport::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tamperlog::VerifyReport
+pub fn tamperlog::VerifyReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tamperlog::VerifyReport
+pub fn tamperlog::VerifyReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tamperlog::VerifyReport
+impl core::marker::Forget for tamperlog::VerifyReport
+impl core::marker::Freeze for tamperlog::VerifyReport
+impl core::marker::Move for tamperlog::VerifyReport
+impl core::marker::Send for tamperlog::VerifyReport
+impl core::marker::Sync for tamperlog::VerifyReport
+impl core::marker::Unpin for tamperlog::VerifyReport
+impl core::marker::UnsafeUnpin for tamperlog::VerifyReport
+impl core::panic::unwind_safe::RefUnwindSafe for tamperlog::VerifyReport
+impl core::panic::unwind_safe::UnwindSafe for tamperlog::VerifyReport
 pub trait tamperlog::AnchorSink: core::marker::Send + core::marker::Sync
 pub fn tamperlog::AnchorSink::name(&self) -> &str
 pub fn tamperlog::AnchorSink::write(&self, &tamperlog::Anchor) -> core::result::Result<(), tamperlog::Error>

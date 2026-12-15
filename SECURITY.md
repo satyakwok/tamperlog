@@ -17,6 +17,7 @@ to reproduce it. You get a reply within 7 days.
 - Key material in logs, error messages, `Debug` output or files.
 - Inputs that make the library, the CLI or the server panic, hang or use
   unbounded memory.
+- Authentication bypass in `tamperlog-server`.
 
 ## Supported versions
 

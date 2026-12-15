@@ -1,0 +1,274 @@
+openapi: 3.1.0
+info:
+  title: tamperlog-server
+  version: 0.1.0
+  description: |
+    Append, read, anchor, verify and export tamper-evident audit chains
+    stored in Postgres. Every route except /healthz needs
+    `Authorization: Bearer <token>`. The server has no TLS: put it behind a
+    reverse proxy that terminates TLS.
+  license:
+    name: MIT OR Apache-2.0
+    identifier: MIT OR Apache-2.0
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Database reachable
+      security: []
+      responses:
+        "200":
+          description: The database answered.
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { const: ok } } }
+        "503":
+          description: The database did not answer.
+  /v1/chains/{chain}/events:
+    post:
+      operationId: appendEvents
+      summary: Append one event, or several in one transaction
+      parameters:
+        - $ref: "#/components/parameters/chain"
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            1 to 255 visible ASCII characters. A request repeated with the same
+            key and the same JSON body (key order and spacing do not matter)
+            returns the first response with `Idempotent-Replayed: true`
+            instead of storing the events again. The same key with another
+            body is refused with 422. Keys are kept per chain until deleted.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/EventIn"
+                - type: object
+                  required: [events]
+                  additionalProperties: false
+                  properties:
+                    events:
+                      type: array
+                      minItems: 1
+                      maxItems: 1000
+                      items: { $ref: "#/components/schemas/EventIn" }
+            examples:
+              one:
+                value:
+                  event_type: invoice.paid
+                  actor: "user:7"
+                  action: pay
+                  payload: { invoice: 42, amount_cents: 1999 }
+      responses:
+        "201":
+          description: |
+            Stored. One event gives one Record; `{"events":[...]}` gives
+            `{"records":[...]}`.
+          headers:
+            Idempotent-Replayed:
+              description: "`true` when this is a stored response being replayed."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Record"
+                  - type: object
+                    properties:
+                      records: { type: array, items: { $ref: "#/components/schemas/Record" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "408": { description: The request ran out of time; nothing was stored. }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/chains/{chain}/records:
+    get:
+      operationId: listRecords
+      summary: A page of rows after a row id
+      description: Rows read from the database are untrusted until verified.
+      parameters:
+        - $ref: "#/components/parameters/chain"
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: |
+            Rows in row id order. `next_after` is the `after` value for the
+            next page, or null when this page is the last.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records: { type: array, items: { $ref: "#/components/schemas/Record" } }
+                  next_after: { type: [integer, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/chains/{chain}/tip:
+    get:
+      operationId: getTip
+      summary: The last row
+      parameters: [{ $ref: "#/components/parameters/chain" }]
+      responses:
+        "200":
+          description: The last row, or null for an empty chain.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  record: { oneOf: [{ $ref: "#/components/schemas/Record" }, { type: "null" }] }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/chains/{chain}/anchor:
+    post:
+      operationId: anchorTip
+      summary: Write the current tip to the anchors file
+      parameters: [{ $ref: "#/components/parameters/chain" }]
+      responses:
+        "200":
+          description: The anchor and what each sink did. `anchor` is null for an empty chain.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  anchor: { oneOf: [{ $ref: "#/components/schemas/Anchor" }, { type: "null" }] }
+                  written: { type: integer }
+                  sinks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        outcome: { type: string, description: "written, failed: <reason>, timed_out, skipped or busy" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chains/{chain}/verify:
+    get:
+      operationId: verifyChain
+      summary: Verify the chain against the anchors file
+      description: |
+        The body is the `tamperlog verify --json` object. Anything but
+        `"result":"ok"` is a failure. The status is 200 whatever the result.
+      parameters: [{ $ref: "#/components/parameters/chain" }]
+      responses:
+        "200":
+          description: The verification report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerifyReport" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/chains/{chain}/export:
+    get:
+      operationId: exportChain
+      summary: The chain as a tamperlog.export version 1 file
+      description: Streamed page by page. Check it offline with `tamperlog verify`.
+      parameters: [{ $ref: "#/components/parameters/chain" }]
+      responses:
+        "200":
+          description: JSON Lines, header line first.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    chain:
+      name: chain
+      in: path
+      required: true
+      description: Chain id, at most 128 characters of [A-Za-z0-9._:-].
+      schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9._:-]*$" }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    description: |
+                      invalid_request, invalid_event, unauthorized,
+                      batch_too_large, idempotency_key_reused, no_anchor_sink,
+                      not_found, unavailable
+                  message: { type: string }
+  schemas:
+    EventIn:
+      type: object
+      required: [event_type, actor, action]
+      additionalProperties: false
+      properties:
+        event_type: { type: string, pattern: "^[a-z][a-z0-9._-]{0,127}$" }
+        actor: { type: string, pattern: "^[A-Za-z0-9._:@-]{1,128}$" }
+        action: { type: string, pattern: "^[a-z0-9_-]{1,64}$" }
+        payload:
+          description: |
+            Any JSON value. No floats, integers within +-(2^53-1), ASCII object
+            keys, at most 128 levels and 1 MiB canonical. Default {}.
+        time:
+          type: string
+          description: UTC time like 2026-01-02T03:04:05.678Z. Default now.
+    Record:
+      description: One line of the tamperlog.export format (SPEC.md section 6.3).
+      type: object
+      properties:
+        v: { const: 1 }
+        chain_id: { type: string }
+        row_id: { type: integer }
+        event_time: { type: string }
+        event_type: { type: string }
+        actor_type: { type: string }
+        action: { type: string }
+        payload_canonical: { type: string }
+        payload_hash: { type: string }
+        prev_hash: { type: [string, "null"] }
+        event_hash: { type: string }
+        key_epoch: { type: integer }
+    Anchor:
+      description: One line of the tamperlog.anchors format (SPEC.md section 6.4).
+      type: object
+      properties:
+        v: { const: 1 }
+        chain_id: { type: string }
+        row_id: { type: integer }
+        event_hash: { type: string }
+        key_epoch: { type: integer }
+        anchored_at: { type: string }
+    VerifyReport:
+      description: SPEC.md section 8.2.
+      type: object
+      required: [result, exit_code, chain_id]
+      properties:
+        result: { enum: [ok, broken, truncated, key_epoch_unknown, error] }
+        exit_code: { type: integer }
+        chain_id: { type: [string, "null"] }
+        checked: { type: integer }
+        last_hash: { type: [string, "null"] }
+        row_id: { type: integer }
+        reason: { type: string }
+        message: { type: string }
+        event_hash: { type: string }
+        epoch: { type: integer }
