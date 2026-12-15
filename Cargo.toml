@@ -47,6 +47,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 name = "tamperlog"
 path = "src/bin/tamperlog.rs"
 
+[[example]]
+name = "postgres"
+required-features = ["postgres"]
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
