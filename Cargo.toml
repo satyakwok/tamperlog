@@ -42,6 +42,7 @@ tokio = { version = "1", features = ["rt", "time", "sync"], optional = true }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
 
 [dev-dependencies]
+proptest = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 
 [[bin]]
