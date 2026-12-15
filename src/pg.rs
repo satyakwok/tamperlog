@@ -69,7 +69,7 @@ impl PgStore {
         self
     }
 
-    /// Attach anchor sinks with the default [`AnchorerConfig`].
+    /// Attach anchor sinks with the default [`AnchorerConfig`](crate::anchorer::AnchorerConfig).
     pub fn with_sinks(self, sinks: Vec<std::sync::Arc<dyn crate::AnchorSink>>) -> Self {
         self.with_anchorer(Anchorer::new(
             sinks,
