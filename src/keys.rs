@@ -24,6 +24,7 @@ use reliakit_secret::{ExposeSecret, Secret};
 use sha2::Sha256;
 use std::collections::BTreeMap;
 use std::fmt;
+use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -32,10 +33,23 @@ pub const MIN_KEY_BYTES: usize = 32;
 
 /// The set of HMAC keys, one per epoch (epoch 0 needs no key).
 ///
-/// Keys are held in [`reliakit_secret::Secret`], so `Debug` never prints them.
+/// Keys are held in [`reliakit_secret::Secret`], so `Debug` never prints
+/// them, around [`zeroize::Zeroizing`], so key bytes are overwritten with
+/// zeros when the ring (or a clone of it) is dropped. Rejected keys and the
+/// bytes decoded by [`parse`](Self::parse) are wiped too. Not covered: copies
+/// the caller keeps, and the HMAC state derived from a key while hashing.
+///
+/// ```
+/// use tamperlog::KeyRing;
+///
+/// let ring = KeyRing::new().with_key(1, vec![7; 32])?;
+/// assert_eq!(ring.current_epoch(), 1);
+/// assert!(format!("{ring:?}").contains("REDACTED"));
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
 #[derive(Clone, Default)]
 pub struct KeyRing {
-    keys: BTreeMap<u32, Secret<Vec<u8>>>,
+    keys: BTreeMap<u32, Secret<Zeroizing<Vec<u8>>>>,
 }
 
 impl fmt::Debug for KeyRing {
@@ -52,6 +66,7 @@ impl KeyRing {
 
     /// Add the key for `epoch` (must be 1 or higher, at least 32 bytes).
     pub fn insert(&mut self, epoch: u32, key: Vec<u8>) -> Result<(), Error> {
+        let key = Zeroizing::new(key);
         if epoch == 0 {
             return Err(Error::Key(
                 "epoch 0 is unkeyed; keyed epochs start at 1".into(),
@@ -84,9 +99,11 @@ impl KeyRing {
                 .trim()
                 .parse()
                 .map_err(|_| Error::Key("epoch is not a number".into()))?;
-            let key = hex::decode(hexkey.trim())
-                .map_err(|_| Error::Key(format!("key for epoch {epoch} is not valid hex")))?;
-            ring.insert(epoch, key)?;
+            let key = Zeroizing::new(
+                hex::decode(hexkey.trim())
+                    .map_err(|_| Error::Key(format!("key for epoch {epoch} is not valid hex")))?,
+            );
+            ring.insert(epoch, key.to_vec())?;
         }
         Ok(ring)
     }
@@ -108,7 +125,7 @@ impl KeyRing {
             return Some(crate::canonical::sha256_hex(input.as_bytes()));
         }
         let key = self.keys.get(&epoch)?;
-        let mut mac = HmacSha256::new_from_slice(key.expose_secret())
+        let mut mac = HmacSha256::new_from_slice(key.expose_secret().as_slice())
             .expect("HMAC-SHA256 accepts keys of any length");
         mac.update(input.as_bytes());
         Some(hex::encode(mac.finalize().into_bytes()))

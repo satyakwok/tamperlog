@@ -69,8 +69,9 @@ fn parse_args() -> Result<Args, String> {
 fn run(a: Args) -> Result<Verdict, String> {
     let keys = match &a.key_env {
         Some(var) => {
-            let spec =
-                std::env::var(var).map_err(|_| format!("environment variable {var} is not set"))?;
+            let spec = std::env::var(var)
+                .map(zeroize::Zeroizing::new)
+                .map_err(|_| format!("environment variable {var} is not set"))?;
             KeyRing::parse(&spec).map_err(|e| e.to_string())?
         }
         None => KeyRing::new(),
