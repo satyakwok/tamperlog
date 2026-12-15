@@ -1,3 +1,4 @@
 /target
 *.jsonl
 !tests/fixtures/**/*.jsonl
+.demo-bin/
