@@ -31,6 +31,7 @@ hmac = "0.12"
 hex = "0.4"
 zeroize = "1"
 regex = { version = "1", optional = true }
+subtle = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 reliakit-secret = "1"
 reliakit-validate = "1"

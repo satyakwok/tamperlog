@@ -8,7 +8,7 @@ use crate::anchor::Anchor;
 use crate::canonical;
 use crate::error::Error;
 use crate::ids::ChainId;
-use crate::keys::KeyRing;
+use crate::keys::{KeyRing, ct_eq};
 use crate::record::Record;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -383,20 +383,27 @@ impl VerifyState<'_> {
         if r.key_epoch < self.v.min_epoch {
             return broken(BreakReason::EpochBelowMinimum);
         }
-        if canonical::payload_hash(&r.payload_canonical) != r.payload_hash {
+        let payload_hash = canonical::payload_hash(&r.payload_canonical);
+        if !ct_eq(payload_hash.as_bytes(), r.payload_hash.as_bytes()) {
             return broken(BreakReason::PayloadHashMismatch);
         }
-        let Some(expect) = self.v.keys.event_hash(r.key_epoch, &r.hash_input()) else {
+        let Some(ok) = self
+            .v
+            .keys
+            .verify_event_hash(r.key_epoch, &r.hash_input(), &r.event_hash)
+        else {
             return Some(Verdict::KeyEpochUnknown {
                 row_id: r.row_id,
                 epoch: r.key_epoch,
             });
         };
-        if expect != r.event_hash {
+        if !ok {
             return broken(BreakReason::EventHashMismatch);
         }
         if let Some(a) = self.v.anchors.get(&r.row_id) {
-            if a.event_hash != r.event_hash || a.key_epoch != r.key_epoch {
+            if !ct_eq(a.event_hash.as_bytes(), r.event_hash.as_bytes())
+                || a.key_epoch != r.key_epoch
+            {
                 return broken(BreakReason::AnchorMismatch);
             }
         }

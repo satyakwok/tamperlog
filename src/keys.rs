@@ -131,6 +131,33 @@ impl KeyRing {
     }
 }
 
+impl KeyRing {
+    /// Check `claimed` (lowercase hex) against the event hash of `input`
+    /// under `epoch`, in constant time: HMAC epochs use `verify_slice`, epoch
+    /// 0 compares the SHA-256 digest with `subtle`. Returns `None` if the
+    /// epoch is keyed and the key is unknown; a malformed `claimed` is `false`.
+    pub(crate) fn verify_event_hash(&self, epoch: u32, input: &str, claimed: &str) -> Option<bool> {
+        let Ok(claimed) = hex::decode(claimed) else {
+            return (epoch == 0 || self.keys.contains_key(&epoch)).then_some(false);
+        };
+        if epoch == 0 {
+            let digest = <Sha256 as sha2::Digest>::digest(input.as_bytes());
+            return Some(ct_eq(digest.as_slice(), &claimed));
+        }
+        let key = self.keys.get(&epoch)?;
+        let mut mac = HmacSha256::new_from_slice(key.expose_secret().as_slice())
+            .expect("HMAC-SHA256 accepts keys of any length");
+        mac.update(input.as_bytes());
+        Some(mac.verify_slice(&claimed).is_ok())
+    }
+}
+
+/// Constant-time equality of two byte strings (length is not secret).
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    use subtle::ConstantTimeEq;
+    a.len() == b.len() && bool::from(a.ct_eq(b))
+}
+
 /// Build the v1 event hash input string.
 pub(crate) fn hash_input(
     prev_hash: Option<&str>,
@@ -163,6 +190,25 @@ mod tests {
         let dbg = format!("{ring:?}");
         assert!(dbg.contains("REDACTED"), "{dbg}");
         assert!(!dbg.to_lowercase().contains("abab"), "{dbg}");
+    }
+
+    #[test]
+    fn verify_event_hash_is_exact() {
+        let ring = KeyRing::new().with_key(1, vec![9; 32]).unwrap();
+        for epoch in [0, 1] {
+            let good = ring.event_hash(epoch, "in").unwrap();
+            assert_eq!(ring.verify_event_hash(epoch, "in", &good), Some(true));
+            let mut bad = good.clone();
+            bad.replace_range(63.., if good.ends_with('0') { "1" } else { "0" });
+            assert_eq!(ring.verify_event_hash(epoch, "in", &bad), Some(false));
+            assert_eq!(
+                ring.verify_event_hash(epoch, "in", &good[..62]),
+                Some(false)
+            );
+            assert_eq!(ring.verify_event_hash(epoch, "in", "zz"), Some(false));
+        }
+        assert_eq!(ring.verify_event_hash(2, "in", &"0".repeat(64)), None);
+        assert!(ct_eq(b"ab", b"ab") && !ct_eq(b"ab", b"ac") && !ct_eq(b"ab", b"abc"));
     }
 
     #[test]
