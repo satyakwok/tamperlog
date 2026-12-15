@@ -3,6 +3,7 @@ name = "tamperlog"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
+authors = ["Satya Kwik Pianto"]
 description = "Postgres-native, honest tamper-evident audit log: hash chains, keyed epochs, tip anchors, offline verification."
 license = "MIT OR Apache-2.0"
 readme = "README.md"
