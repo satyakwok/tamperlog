@@ -1,5 +1,6 @@
-//! Postgres benchmarks: append throughput (1 and 8 writers on one chain) and
-//! paginated verify of a 100k-row chain. Needs DATABASE_URL, else SKIPPED.
+//! Postgres benchmarks: append throughput (1 and 8 writers on one chain),
+//! batched appends, and paginated verify of a 100k-row chain. Needs
+//! DATABASE_URL, else SKIPPED.
 
 #![allow(missing_docs)] // criterion_group! generates undocumented items
 
@@ -84,6 +85,20 @@ fn bench_pg(c: &mut Criterion) {
                 }
                 t.elapsed()
             })
+        })
+    });
+    g.finish();
+
+    let mut g = c.benchmark_group("pg_append_batch");
+    g.throughput(Throughput::Elements(1_000));
+    g.sample_size(10);
+    let chain = unique("batch");
+    let mut n = 0u64;
+    g.bench_function("1000_events_per_call", |b| {
+        b.iter(|| {
+            let batch: Vec<Event> = (0..1_000).map(|i| event(&chain, n + i)).collect();
+            n += 1_000;
+            rt.block_on(store.append_batch(&batch)).unwrap();
         })
     });
     g.finish();

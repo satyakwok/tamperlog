@@ -257,3 +257,32 @@ async fn hashes_are_recomputable_in_sql() {
     .unwrap();
     assert_eq!(rows, vec![(1, true, true), (2, true, true)]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn append_batch_links_and_does_not_fork() {
+    let Some(s) = store("append_batch_links_and_does_not_fork", ring()).await else {
+        return;
+    };
+    let s = Arc::new(s);
+    let chain = chain_id("batch");
+    assert!(s.append_batch(&[]).await.unwrap().is_empty());
+    let mixed = [event(&chain, 0), event("other-chain", 1)];
+    assert!(s.append_batch(&mixed).await.is_err());
+    s.append(&event(&chain, 0)).await.unwrap();
+    let mut handles = Vec::new();
+    for w in 0..4u64 {
+        let (s, chain) = (Arc::clone(&s), chain.clone());
+        handles.push(tokio::spawn(async move {
+            let batch: Vec<Event> = (0..50).map(|i| event(&chain, w * 100 + i)).collect();
+            s.append_batch(&batch).await.unwrap()
+        }));
+    }
+    for h in handles {
+        let recs = h.await.unwrap();
+        for w in recs.windows(2) {
+            assert_eq!(w[1].row_id, w[0].row_id + 1);
+        }
+    }
+    let v = s.verify(&chain, vec![]).await.unwrap();
+    assert!(matches!(v, Verdict::Ok { checked: 201, .. }), "{v}");
+}

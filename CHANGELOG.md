@@ -20,7 +20,8 @@ the project uses Semantic Versioning.
 - Feature `postgres`: migration, per-chain advisory-lock append with bounded
   retry, paginated verification, JSONL export, `anchor()`.
 - Bounded JSONL reader and the offline `tamperlog verify` command.
-- In-memory `Chain` API; `PgStore::record`, `with_sinks`, `with_min_epoch`.
+- In-memory `Chain` API; `PgStore::record`, `append_batch`, `with_sinks`,
+  `with_min_epoch`.
 - `Verifier::resume_from` to verify after a trusted checkpoint.
 - Key material is zeroized on drop.
 - Fuzz targets (JSONL, canonical encoding, verify), property tests and

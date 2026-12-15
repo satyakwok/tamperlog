@@ -51,6 +51,9 @@ pub struct PgStore {
 /// append fail with a lock timeout (retried) instead of waiting forever.
 pub const APPEND_LOCK_TIMEOUT: &str = "5s";
 
+/// Largest number of events accepted by [`PgStore::append_batch`].
+pub const MAX_BATCH: usize = 10_000;
+
 impl PgStore {
     /// A store writing with the ring's current epoch. Appends are retried up
     /// to 6 attempts, 20 ms base backoff doubling to at most 1 s, with jitter.
@@ -114,14 +117,37 @@ impl PgStore {
     }
 
     /// Append `event` to its chain and return the stored record.
+    ///
+    /// Each call is one committed transaction, so throughput is bound by
+    /// commit latency. Use [`append_batch`](Self::append_batch) for bulk writes.
     pub async fn append(&self, event: &Event) -> Result<Record, Error> {
+        let mut rows = self.append_batch(std::slice::from_ref(event)).await?;
+        Ok(rows.pop().expect("one event in, one record out"))
+    }
+
+    /// Append several events of one chain, in order, in a single transaction
+    /// (one lock, one INSERT, one commit). All or none are stored. At most
+    /// [`MAX_BATCH`] events per call; an empty slice returns an empty vector.
+    pub async fn append_batch(&self, events: &[Event]) -> Result<Vec<Record>, Error> {
+        let Some(first) = events.first() else {
+            return Ok(Vec::new());
+        };
+        if events.len() > MAX_BATCH {
+            return Err(Error::Invalid(format!(
+                "batch of {} events exceeds {MAX_BATCH}",
+                events.len()
+            )));
+        }
+        if events.iter().any(|e| e.chain_id != first.chain_id) {
+            return Err(Error::Invalid("a batch must belong to one chain".into()));
+        }
         // Remembers what the last attempt tried to insert. If its COMMIT
         // reached the server but the reply was lost, the next attempt finds
-        // that row at the tip and returns it instead of appending it twice.
+        // that batch at the tip and returns it instead of appending it twice.
         let attempted = std::sync::Mutex::new(None);
         let result = retry_async(
             &self.retry,
-            || self.append_once(event, &attempted),
+            || self.append_once(events, &attempted),
             is_transient,
             |d| tokio::time::sleep(equal_jitter(d, random_u32())),
         )
@@ -138,50 +164,65 @@ impl PgStore {
 
     async fn append_once(
         &self,
-        event: &Event,
-        attempted: &std::sync::Mutex<Option<(u64, String)>>,
-    ) -> Result<Record, AppendError> {
+        events: &[Event],
+        attempted: &std::sync::Mutex<Option<Vec<Record>>>,
+    ) -> Result<Vec<Record>, AppendError> {
+        let chain_id = &events[0].chain_id;
         let mut tx = self.pool.begin().await?;
         sqlx::query(&format!("SET LOCAL lock_timeout = '{APPEND_LOCK_TIMEOUT}'"))
             .execute(&mut *tx)
             .await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('tamperlog'), hashtext($1))")
-            .bind(&event.chain_id)
+            .bind(chain_id)
             .execute(&mut *tx)
             .await?;
-        let tip = tip_in(&mut tx, &event.chain_id).await?;
+        let tip = tip_in(&mut tx, chain_id).await?;
         let earlier = attempted.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if let (Some(t), Some((row_id, hash))) = (&tip, earlier) {
-            if t.row_id == row_id && t.event_hash == hash {
-                return Ok(t.clone());
+        if let (Some(t), Some(done)) = (&tip, earlier) {
+            if done
+                .last()
+                .is_some_and(|l| l.row_id == t.row_id && l.event_hash == t.event_hash)
+            {
+                return Ok(done);
             }
         }
-        let (row_id, prev) = match &tip {
-            Some(t) => (t.row_id + 1, Some(t.event_hash.as_str())),
+        let (mut row_id, mut prev) = match tip {
+            Some(t) => (t.row_id + 1, Some(t.event_hash)),
             None => (1, None),
         };
-        let rec = seal(event, row_id, prev, &self.keys).map_err(AppendError::Core)?;
-        *attempted.lock().unwrap_or_else(|p| p.into_inner()) =
-            Some((rec.row_id, rec.event_hash.clone()));
+        let mut recs = Vec::with_capacity(events.len());
+        for e in events {
+            let rec = seal(e, row_id, prev.as_deref(), &self.keys).map_err(AppendError::Core)?;
+            row_id += 1;
+            prev = Some(rec.event_hash.clone());
+            recs.push(rec);
+        }
+        *attempted.lock().unwrap_or_else(|p| p.into_inner()) = Some(recs.clone());
+        let col = |f: fn(&Record) -> String| recs.iter().map(f).collect::<Vec<_>>();
         sqlx::query(&format!(
             "INSERT INTO tamperlog_events ({COLUMNS}) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+             SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], \
+             $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::int[])"
         ))
-        .bind(&rec.chain_id)
-        .bind(to_i64(rec.row_id))
-        .bind(&rec.event_time)
-        .bind(&rec.event_type)
-        .bind(&rec.actor_type)
-        .bind(&rec.action)
-        .bind(&rec.payload_canonical)
-        .bind(&rec.payload_hash)
-        .bind(&rec.prev_hash)
-        .bind(&rec.event_hash)
-        .bind(i32::try_from(rec.key_epoch).unwrap_or(i32::MAX))
+        .bind(col(|r| r.chain_id.clone()))
+        .bind(recs.iter().map(|r| to_i64(r.row_id)).collect::<Vec<_>>())
+        .bind(col(|r| r.event_time.clone()))
+        .bind(col(|r| r.event_type.clone()))
+        .bind(col(|r| r.actor_type.clone()))
+        .bind(col(|r| r.action.clone()))
+        .bind(col(|r| r.payload_canonical.clone()))
+        .bind(col(|r| r.payload_hash.clone()))
+        .bind(recs.iter().map(|r| r.prev_hash.clone()).collect::<Vec<_>>())
+        .bind(col(|r| r.event_hash.clone()))
+        .bind(
+            recs.iter()
+                .map(|r| i32::try_from(r.key_epoch).unwrap_or(i32::MAX))
+                .collect::<Vec<_>>(),
+        )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(rec)
+        Ok(recs)
     }
 
     /// Append an event stamped with the current UTC time.
@@ -422,8 +463,14 @@ mod tests {
         let e = Event::now(chain.as_str(), "a.b", "user", "x", serde_json::json!({}));
         let attempted = std::sync::Mutex::new(None);
         // First attempt commits; pretend its reply was lost and run it again.
-        let first = store.append_once(&e, &attempted).await.unwrap();
-        let second = store.append_once(&e, &attempted).await.unwrap();
+        let first = store
+            .append_once(std::slice::from_ref(&e), &attempted)
+            .await
+            .unwrap();
+        let second = store
+            .append_once(std::slice::from_ref(&e), &attempted)
+            .await
+            .unwrap();
         assert_eq!(first, second);
         assert_eq!(store.tip(&chain).await.unwrap().unwrap().row_id, 1);
         // A fresh append of the same event is a new row, as intended.
