@@ -14,9 +14,9 @@ publish = false
 [features]
 default = []
 # Async anchoring with per-sink circuit breakers and a shared time budget.
-anchorer = ["dep:tokio"]
+anchorer = ["dep:tokio", "dep:reliakit-circuit", "dep:reliakit-health", "dep:reliakit-timeout"]
 # Postgres storage: migration, locked append, paginated verify, export.
-postgres = ["anchorer", "dep:sqlx"]
+postgres = ["anchorer", "dep:sqlx", "dep:reliakit-retry", "dep:reliakit-backoff"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -29,11 +29,11 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 reliakit-secret = "1"
 reliakit-validate = "1"
 reliakit-json = "1.2"
-reliakit-health = "1"
-reliakit-timeout = "1"
-reliakit-circuit = "1.1"
-reliakit-retry = "1.1"
-reliakit-backoff = "1.1"
+reliakit-health = { version = "1", optional = true }
+reliakit-timeout = { version = "1", optional = true }
+reliakit-circuit = { version = "1.1", optional = true }
+reliakit-retry = { version = "1.1", optional = true }
+reliakit-backoff = { version = "1.1", optional = true }
 tokio = { version = "1", features = ["rt", "time", "sync"], optional = true }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
 
