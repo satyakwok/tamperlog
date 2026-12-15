@@ -20,3 +20,22 @@ the project uses Semantic Versioning.
 - Feature `postgres`: migration, per-chain advisory-lock append with bounded
   retry, paginated verification, JSONL export, `anchor()`.
 - Bounded JSONL reader and the offline `tamperlog verify` command.
+- In-memory `Chain` API; `PgStore::record`, `with_sinks`, `with_min_epoch`.
+- `Verifier::resume_from` to verify after a trusted checkpoint.
+- Key material is zeroized on drop.
+- Fuzz targets (JSONL, canonical encoding, verify), property tests and
+  criterion benchmarks.
+
+### Security
+
+- Deleting the oldest rows is detected: a stream must start at row 1 unless
+  the caller resumes from a checkpoint.
+- A verifier with keys rejects unkeyed (epoch 0) rows by default, so a chain
+  rewritten without the key does not verify.
+- Postgres append retries cannot append the same event twice after a lost
+  commit reply; appends use a lock timeout.
+- The CLI fails when no anchor names the verified chain, reads its input
+  once (pipes work) and treats conflicting anchors as tampering.
+- Payload depth is capped without recursion; leap-second timestamps and key
+  epochs above `i32::MAX` are rejected; a hung anchor sink holds at most one
+  thread.
