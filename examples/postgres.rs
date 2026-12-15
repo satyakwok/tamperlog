@@ -1,4 +1,4 @@
-//! The README Postgres example. Needs DATABASE_URL and AUDIT_KEY (32+ chars).
+//! The README Postgres example. Needs DATABASE_URL and AUDIT_KEYS="1:<64 hex chars>".
 //! Run: cargo run --example postgres --features postgres
 
 // readme-begin
@@ -11,7 +11,7 @@ use tamperlog::{anchor::read_anchors, pg::*, *};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // readme-begin
     let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
-    let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
+    let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
     let store = PgStore::new(pool, keys).with_sinks(vec![Arc::new(FileSink::new("anchors.jsonl"))]);
     store.migrate().await?;
     let event = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }));

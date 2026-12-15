@@ -1,4 +1,4 @@
-//! The README quickstart. Run with AUDIT_KEY set to at least 32 characters.
+//! The README quickstart. Run with AUDIT_KEYS="1:<64 hex chars>".
 //! README.md shows the lines between the readme markers; `tests/readme.rs`
 //! checks that they match.
 
@@ -9,7 +9,7 @@ use tamperlog::{Chain, KeyRing};
 #[rustfmt::skip]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // readme-begin
-    let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
+    let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
     let mut chain = Chain::new("billing", keys);
     chain.record("invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }))?;
     chain.record("invoice.refunded", "admin", "refund", serde_json::json!({ "invoice": 42 }))?;

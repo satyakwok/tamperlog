@@ -5,18 +5,18 @@
 
 A tamper-evident audit log for Postgres, honest about what it cannot detect.
 
-- **Tamper-evident.** Every row carries the hash of the row before it; editing, deleting or reordering a row breaks the chain at that row.
-- **Keyed.** HMAC-SHA256 with per-row key epochs, so keys rotate without rewriting history. Epoch 0 (plain SHA-256) is legacy only.
+- **Tamper-evident.** Every row carries the hash of the row before it; editing, deleting (oldest rows included) or reordering a row breaks the chain at that row.
+- **Keyed.** HMAC-SHA256 with per-row key epochs, so keys rotate without rewriting history. A keyed verifier rejects unkeyed (epoch 0) rows unless you opt in for legacy chains.
 - **Anchored.** Tip anchors name a committed row and live outside the database, so deleting the newest rows is caught.
-- **Streaming verify.** Constant memory over any iterator or paginated query, with a precise `Verdict`.
+- **Streaming verify.** Memory stays constant in the chain length, over any iterator or paginated query, with a precise `Verdict`.
 - **Offline CLI.** `tamperlog verify` checks a JSONL export with no database.
 
 ```text
 $ # change "amount" from 990 to 99 in row 3 of the export
-$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --min-epoch 1
+$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
 BROKEN at row 3: payload hash mismatch
 $ # delete rows 4 and 5 instead
-$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --min-epoch 1
+$ tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
 TRUNCATED: anchored row 5 (hash efd74a9f...a1f9b9) is missing
 ```
 
@@ -39,7 +39,7 @@ cargo add tamperlog
 ```rust
 use tamperlog::{Chain, KeyRing};
 
-let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
+let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
 let mut chain = Chain::new("billing", keys);
 chain.record("invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }))?;
 chain.record("invoice.refunded", "admin", "refund", serde_json::json!({ "invoice": 42 }))?;
@@ -55,7 +55,7 @@ use std::sync::Arc;
 use tamperlog::{anchor::read_anchors, pg::*, *};
 
 let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
-let keys = KeyRing::new().with_key(1, std::env::var("AUDIT_KEY")?.into_bytes())?;
+let keys = KeyRing::parse(&std::env::var("AUDIT_KEYS")?)?; // "1:<64 hex chars>"
 let store = PgStore::new(pool, keys).with_sinks(vec![Arc::new(FileSink::new("anchors.jsonl"))]);
 store.migrate().await?;
 let event = Event::now("billing", "invoice.paid", "user", "pay", serde_json::json!({ "invoice": 42 }));
@@ -72,14 +72,14 @@ tamperlog makes tampering visible; it does not make it impossible.
 |---|---|---|
 | Rows deleted from the end, no anchor past them | A shorter chain is still a valid chain | Anchor often, to storage the database owner cannot rewrite |
 | Full rewrite by someone holding the key | They can produce a new valid chain | Keep keys off the database host; keep earlier anchors out of reach |
-| Rewrite of an unkeyed (epoch 0) chain | Anyone can recompute SHA-256 | Use keyed epochs and verify with `min_epoch(1)` |
+| Rewrite of a legacy unkeyed (epoch 0) chain | Anyone can recompute SHA-256 | Use keyed epochs; keyed verifiers reject epoch 0 by default |
 | Rows before a checkpoint you resume from | `resume_from` trusts the checkpoint you give it | Keep checkpoints where the database owner cannot change them |
 | Events that were never written | A log only proves what it contains | Out of scope: emit events from every code path that changes data |
 
 ## CLI
 
 ```sh
-AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --min-epoch 1
+AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS
 ```
 
 Exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error.
