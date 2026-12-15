@@ -1,0 +1,83 @@
+[
+  {
+    "name": "agent_run_created",
+    "payload": {
+      "agent_run_id": "11111111-1111-1111-1111-111111111111",
+      "workspace_id": "22222222-2222-2222-2222-222222222222",
+      "planner_kind": "rust_fallback",
+      "mode": "plan_only",
+      "status": "planned",
+      "risk_level": "medium",
+      "step_count": 2,
+      "allowed_tool_count": 2,
+      "blocked_tool_count": 0,
+      "requires_approval": false
+    },
+    "meta": {
+      "eventType": "agent.run.created",
+      "actorType": "agent",
+      "action": "create",
+      "eventTime": "2026-06-06T12:00:00.000Z",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+    },
+    "previousHash": null
+  },
+  {
+    "name": "nested_arrays_nulls_bools",
+    "payload": {
+      "b": [1, 2, 3],
+      "a": { "z": 1, "y": 2 },
+      "n": null,
+      "flag": true,
+      "empty": []
+    },
+    "meta": {
+      "eventType": "agent.plan.validated",
+      "actorType": "agent",
+      "action": "validate",
+      "eventTime": "2026-06-06T12:00:01.250Z",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+    },
+    "previousHash": "0000000000000000000000000000000000000000000000000000000000000abc"
+  },
+  {
+    "name": "redacted_key_and_value",
+    "payload": {
+      "api_key": "should-be-gone",
+      "note": "leaked sk-ABCDEFGH12345678 here",
+      "plain": "this is fine"
+    },
+    "meta": {
+      "eventType": "agent.action.blocked",
+      "actorType": "agent",
+      "action": "block",
+      "eventTime": "2026-06-06T12:00:02.000Z",
+      "workspaceId": null
+    },
+    "previousHash": null
+  },
+  {
+    "name": "unicode_and_escapes",
+    "payload": { "text": "café\nline\t\"q\" end", "x": 1 },
+    "meta": {
+      "eventType": "agent.run.completed",
+      "actorType": "system",
+      "action": "complete",
+      "eventTime": "2026-06-06T12:00:03.999Z",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+    },
+    "previousHash": "0000000000000000000000000000000000000000000000000000000000deadbe"
+  },
+  {
+    "name": "empty_payload",
+    "payload": {},
+    "meta": {
+      "eventType": "agent.plan.generated",
+      "actorType": "agent",
+      "action": "generate",
+      "eventTime": "2026-06-06T12:00:04.000Z",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+    },
+    "previousHash": null
+  }
+]
