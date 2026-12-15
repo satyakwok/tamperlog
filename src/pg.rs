@@ -151,6 +151,21 @@ impl PgStore {
         Ok(rec)
     }
 
+    /// Append an event stamped with the current UTC time.
+    pub async fn record(
+        &self,
+        chain_id: &str,
+        event_type: &str,
+        actor_type: &str,
+        action: &str,
+        payload: serde_json::Value,
+    ) -> Result<Record, Error> {
+        self.append(&Event::now(
+            chain_id, event_type, actor_type, action, payload,
+        ))
+        .await
+    }
+
     /// The last committed row of `chain_id`.
     pub async fn tip(&self, chain_id: &str) -> Result<Option<Record>, Error> {
         let row = sqlx::query(&format!(

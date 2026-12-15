@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 /// Settings for an [`Anchorer`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AnchorerConfig {
     /// Time budget for one sink write, in milliseconds.
     pub write_budget_ms: u64,
@@ -35,8 +36,41 @@ impl Default for AnchorerConfig {
     }
 }
 
+impl AnchorerConfig {
+    /// The defaults: 2 s per write, open after 3 failures, 30 s cooldown.
+    ///
+    /// ```
+    /// use tamperlog::anchorer::AnchorerConfig;
+    ///
+    /// let cfg = AnchorerConfig::new().with_write_budget_ms(500).with_failure_threshold(5);
+    /// assert_eq!(cfg.write_budget_ms, 500);
+    /// ```
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the time budget for one sink write, in milliseconds.
+    pub fn with_write_budget_ms(mut self, ms: u64) -> Self {
+        self.write_budget_ms = ms;
+        self
+    }
+
+    /// Set how many consecutive failures open a sink's circuit.
+    pub fn with_failure_threshold(mut self, n: u32) -> Self {
+        self.failure_threshold = n;
+        self
+    }
+
+    /// Set how long an open circuit waits before a trial write, in milliseconds.
+    pub fn with_cooldown_ms(mut self, ms: u64) -> Self {
+        self.cooldown_ms = ms;
+        self
+    }
+}
+
 /// What happened when one sink was asked to store an anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SinkOutcome {
     /// Written and durable.
     Written,

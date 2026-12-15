@@ -19,7 +19,17 @@
 //! - `anchorer` (feature `anchorer`): circuit-broken, time-bounded anchoring.
 //! - `pg` (feature `postgres`): Postgres storage.
 
+//! ```
+//! use tamperlog::{Chain, KeyRing, Verdict};
+//!
+//! let mut chain = Chain::new("orders", KeyRing::new().with_key(1, vec![7; 32])?);
+//! chain.record("order.created", "user", "create", serde_json::json!({ "id": 1 }))?;
+//! assert!(matches!(chain.verify(), Verdict::Ok { checked: 1, .. }));
+//! # Ok::<(), tamperlog::Error>(())
+//! ```
+
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 
 pub mod anchor;
 #[cfg(feature = "anchorer")]

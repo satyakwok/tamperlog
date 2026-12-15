@@ -85,6 +85,14 @@ pub fn to_canonical(value: &Value) -> Result<String, Error> {
 }
 
 /// Full v1 pipeline for a payload: null to `{}`, redact, canonicalize.
+///
+/// ```
+/// use tamperlog::canonical::canonical_payload;
+///
+/// let v = serde_json::json!({ "b": 1, "a": { "password": "x" } });
+/// assert_eq!(canonical_payload(&v)?, r#"{"a":{"password":"[REDACTED]"},"b":1}"#);
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
 pub fn canonical_payload(payload: &Value) -> Result<String, Error> {
     let base = if payload.is_null() {
         Value::Object(serde_json::Map::new())

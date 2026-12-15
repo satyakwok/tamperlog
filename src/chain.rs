@@ -15,6 +15,19 @@ use serde_json::Value;
 use std::io::Write;
 
 /// An append-only chain held in memory.
+///
+/// ```
+/// use tamperlog::{Chain, KeyRing};
+///
+/// let mut chain = Chain::new("orders", KeyRing::new().with_key(1, vec![7; 32])?);
+/// chain.record("order.created", "user", "create", serde_json::json!({ "id": 1 }))?;
+/// let anchor = chain.anchor().expect("chain is not empty");
+/// assert!(chain.verify_with_anchors([anchor])?.is_ok());
+///
+/// let mut jsonl = Vec::new();
+/// chain.export_jsonl(&mut jsonl)?; // input for `tamperlog verify`
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Chain {
     chain_id: String,
@@ -128,7 +141,7 @@ impl Chain {
     }
 
     /// Write every row as JSONL (the format `tamperlog verify` reads).
-    pub fn write_jsonl<W: Write>(&self, out: &mut W) -> Result<(), Error> {
+    pub fn export_jsonl<W: Write>(&self, out: &mut W) -> Result<(), Error> {
         for r in &self.rows {
             jsonl::write_line(out, r)?;
         }

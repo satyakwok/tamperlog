@@ -57,7 +57,21 @@ pub trait AnchorSink: Send + Sync {
     fn write(&self, anchor: &Anchor) -> Result<(), Error>;
 }
 
-/// Append-only JSONL file sink. Each anchor is one line; the file is fsynced
+/// Append-only JSONL file sink.
+///
+/// ```
+/// use tamperlog::{AnchorSink, Chain, FileSink, KeyRing};
+///
+/// let mut chain = Chain::new("orders", KeyRing::new());
+/// chain.record("order.created", "user", "create", serde_json::json!({}))?;
+/// let path = std::env::temp_dir().join(format!("tl-doc-{}.jsonl", std::process::id()));
+/// let sink = FileSink::new(&path);
+/// sink.write(&chain.anchor().unwrap())?;
+/// assert_eq!(tamperlog::anchor::read_anchors(&path)?.len(), 1);
+/// # std::fs::remove_file(&path)?;
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
+/// Each anchor is one line; the file is fsynced
 /// after every write. Opened in append mode, so existing lines are never
 /// rewritten by this process.
 #[derive(Debug, Clone)]

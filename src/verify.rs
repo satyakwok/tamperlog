@@ -16,6 +16,7 @@ use std::fmt;
 
 /// The result of verifying one chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Verdict {
     /// Every row checked out and every anchor for this chain was found intact.
     Ok {
@@ -54,6 +55,7 @@ impl Verdict {
 
 /// Why a row failed verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BreakReason {
     /// The record itself is malformed (bad field, bad hash format, bad version).
     InvalidRecord(String),
@@ -123,6 +125,22 @@ impl fmt::Display for Verdict {
 }
 
 /// Verification settings for one chain.
+///
+/// Feed it any iterator of rows in `row_id` order (a file, a query, a
+/// `Vec`); memory stays constant.
+///
+/// ```
+/// use std::convert::Infallible;
+/// use tamperlog::{Chain, KeyRing, Verdict, Verifier};
+///
+/// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
+/// let mut chain = Chain::new("orders", keys.clone());
+/// chain.record("order.created", "user", "create", serde_json::json!({}))?;
+/// let rows = chain.records().iter().cloned().map(Ok::<_, Infallible>);
+/// let verdict = Verifier::new("orders", keys).min_epoch(1).verify(rows).unwrap();
+/// assert!(verdict.is_ok());
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Verifier {
     chain_id: String,

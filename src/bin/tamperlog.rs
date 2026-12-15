@@ -126,7 +126,8 @@ fn main() -> ExitCode {
             match v {
                 Verdict::Ok { .. } => ExitCode::SUCCESS,
                 Verdict::KeyEpochUnknown { .. } => ExitCode::from(2),
-                Verdict::Broken { .. } | Verdict::TruncatedSinceAnchor { .. } => ExitCode::from(1),
+                // Broken, truncated, or a verdict this build does not know: not intact.
+                _ => ExitCode::from(1),
             }
         }
         Err(e) => {

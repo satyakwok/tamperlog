@@ -92,7 +92,19 @@ impl Record {
 }
 
 /// Seal `event` as row `row_id` after a tail with hash `prev_hash`, using the
-/// ring's current epoch. This is the only way records are created.
+/// ring's current epoch. This is the low-level way records are created;
+/// [`Chain`](crate::Chain) and `PgStore` call it for you.
+///
+/// ```
+/// use tamperlog::{Event, KeyRing, record::seal};
+///
+/// let keys = KeyRing::new().with_key(1, vec![7; 32])?;
+/// let e = Event::now("orders", "order.created", "user", "create", serde_json::json!({}));
+/// let first = seal(&e, 1, None, &keys)?;
+/// let second = seal(&e, 2, Some(&first.event_hash), &keys)?;
+/// assert_eq!(second.prev_hash.as_deref(), Some(first.event_hash.as_str()));
+/// # Ok::<(), tamperlog::Error>(())
+/// ```
 pub fn seal(
     event: &Event,
     row_id: u64,
@@ -170,7 +182,7 @@ pub fn valid_event_type(s: &str) -> bool {
 }
 
 /// Actor types and actions: 1 to 64 chars of `[a-z0-9_-]`.
-pub fn valid_word(s: &str) -> bool {
+pub fn valid_actor_or_action(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s.chars()
@@ -213,12 +225,12 @@ fn common_checks(
             "must be 1-128 chars of [a-z0-9._-] starting with a letter",
         )
         .require_field(
-            valid_word(actor_type),
+            valid_actor_or_action(actor_type),
             "actor_type",
             "must be 1-64 chars of [a-z0-9_-]",
         )
         .require_field(
-            valid_word(action),
+            valid_actor_or_action(action),
             "action",
             "must be 1-64 chars of [a-z0-9_-]",
         )
