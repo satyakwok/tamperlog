@@ -1,0 +1,646 @@
+//! Streaming chain verification.
+//!
+//! [`Verifier::start`] returns a [`VerifyState`] that consumes rows one at a
+//! time in `row_id` order and keeps only the previous hash, the previous row id
+//! and the anchor table, so memory does not grow with the chain. [`Verifier::verify`]
+//! drives it from any iterator.
+
+use crate::anchor::Anchor;
+use crate::canonical;
+use crate::error::Error;
+use crate::keys::KeyRing;
+use crate::record::Record;
+use reliakit_validate::Validate;
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// The result of verifying one chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Every row checked out and every anchor for this chain was found intact.
+    Ok {
+        /// Rows checked.
+        checked: u64,
+        /// Event hash of the last row, `None` for an empty chain.
+        last_hash: Option<String>,
+    },
+    /// The first row that failed, and why.
+    Broken {
+        /// The failing row (the row at which the problem became visible).
+        row_id: u64,
+        /// What failed.
+        reason: BreakReason,
+    },
+    /// The chain ends before a row that an anchor says was committed.
+    TruncatedSinceAnchor {
+        /// The anchor naming the missing row (the latest one, if several).
+        anchor: Anchor,
+    },
+    /// A row uses a key epoch the verifier has no key for.
+    KeyEpochUnknown {
+        /// The row.
+        row_id: u64,
+        /// Its epoch.
+        epoch: u32,
+    },
+}
+
+impl Verdict {
+    /// True only for [`Verdict::Ok`].
+    pub fn is_ok(&self) -> bool {
+        matches!(self, Verdict::Ok { .. })
+    }
+}
+
+/// Why a row failed verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BreakReason {
+    /// The record itself is malformed (bad field, bad hash format, bad version).
+    InvalidRecord(String),
+    /// The row belongs to another chain.
+    ChainIdMismatch,
+    /// Row ids are not consecutive: a row was removed, inserted or moved.
+    SeqGap {
+        /// The row id that should come next.
+        expected: u64,
+    },
+    /// Row 1 claims a previous hash.
+    GenesisHasPrev,
+    /// `prev_hash` does not match the previous row's `event_hash`.
+    PrevHashMismatch,
+    /// The payload no longer hashes to `payload_hash`.
+    PayloadHashMismatch,
+    /// `event_hash` does not match the recomputed hash (edited metadata, or a
+    /// wrong key: the two cannot be told apart).
+    EventHashMismatch,
+    /// A row uses a lower key epoch than the row before it.
+    EpochRegression,
+    /// A row uses an epoch below the verifier's minimum.
+    EpochBelowMinimum,
+    /// An anchor names this row with a different hash or epoch.
+    AnchorMismatch,
+}
+
+impl fmt::Display for BreakReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BreakReason::InvalidRecord(m) => write!(f, "invalid record: {m}"),
+            BreakReason::ChainIdMismatch => f.write_str("row belongs to another chain"),
+            BreakReason::SeqGap { expected } => write!(f, "expected row {expected} next"),
+            BreakReason::GenesisHasPrev => f.write_str("row 1 has a previous hash"),
+            BreakReason::PrevHashMismatch => f.write_str("previous hash does not link"),
+            BreakReason::PayloadHashMismatch => f.write_str("payload hash mismatch"),
+            BreakReason::EventHashMismatch => {
+                f.write_str("event hash mismatch (edited row or wrong key)")
+            }
+            BreakReason::EpochRegression => f.write_str("key epoch went backwards"),
+            BreakReason::EpochBelowMinimum => f.write_str("key epoch below the required minimum"),
+            BreakReason::AnchorMismatch => f.write_str("anchored row has a different hash"),
+        }
+    }
+}
+
+impl fmt::Display for Verdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Verdict::Ok { checked, last_hash } => write!(
+                f,
+                "OK: {checked} rows, last hash {}",
+                last_hash.as_deref().unwrap_or("(none)")
+            ),
+            Verdict::Broken { row_id, reason } => write!(f, "BROKEN at row {row_id}: {reason}"),
+            Verdict::TruncatedSinceAnchor { anchor } => write!(
+                f,
+                "TRUNCATED: anchored row {} (hash {}) is missing",
+                anchor.row_id, anchor.event_hash
+            ),
+            Verdict::KeyEpochUnknown { row_id, epoch } => {
+                write!(f, "KEY EPOCH UNKNOWN: row {row_id} uses epoch {epoch}")
+            }
+        }
+    }
+}
+
+/// Verification settings for one chain.
+#[derive(Debug, Clone)]
+pub struct Verifier {
+    chain_id: String,
+    keys: KeyRing,
+    anchors: BTreeMap<u64, Anchor>,
+    min_epoch: u32,
+}
+
+impl Verifier {
+    /// Verify chain `chain_id` with `keys`.
+    pub fn new(chain_id: impl Into<String>, keys: KeyRing) -> Self {
+        Verifier {
+            chain_id: chain_id.into(),
+            keys,
+            anchors: BTreeMap::new(),
+            min_epoch: 0,
+        }
+    }
+
+    /// Add anchors. Anchors for other chains are ignored. If two anchors name
+    /// the same row with different hashes, the anchors themselves conflict and
+    /// an error is returned.
+    pub fn with_anchors<I: IntoIterator<Item = Anchor>>(
+        mut self,
+        anchors: I,
+    ) -> Result<Self, Error> {
+        for a in anchors.into_iter().filter(|a| a.chain_id == self.chain_id) {
+            if let Some(prev) = self.anchors.get(&a.row_id) {
+                if prev.event_hash != a.event_hash || prev.key_epoch != a.key_epoch {
+                    return Err(Error::Invalid(format!(
+                        "conflicting anchors for row {}",
+                        a.row_id
+                    )));
+                }
+                continue;
+            }
+            self.anchors.insert(a.row_id, a);
+        }
+        Ok(self)
+    }
+
+    /// Reject rows with an epoch below `epoch`. Use this once a chain has moved
+    /// to keyed epochs, so that an attacker cannot rewrite it as unkeyed
+    /// epoch-0 rows (a downgrade).
+    pub fn min_epoch(mut self, epoch: u32) -> Self {
+        self.min_epoch = epoch;
+        self
+    }
+
+    /// Begin an incremental verification.
+    pub fn start(&self) -> VerifyState<'_> {
+        VerifyState {
+            v: self,
+            prev: None,
+            checked: 0,
+            done: None,
+        }
+    }
+
+    /// Verify every row from `rows` (must be in `row_id` order as stored).
+    /// Source errors (I/O, parse) are returned as `Err`; chain problems are a
+    /// [`Verdict`].
+    pub fn verify<I, E>(&self, rows: I) -> Result<Verdict, E>
+    where
+        I: IntoIterator<Item = Result<Record, E>>,
+    {
+        let mut st = self.start();
+        for row in rows {
+            if !st.push(&row?) {
+                break;
+            }
+        }
+        Ok(st.finish())
+    }
+}
+
+struct Prev {
+    row_id: u64,
+    hash: String,
+    epoch: u32,
+}
+
+/// Incremental verification state. Memory is constant in the chain length.
+pub struct VerifyState<'a> {
+    v: &'a Verifier,
+    prev: Option<Prev>,
+    checked: u64,
+    done: Option<Verdict>,
+}
+
+impl VerifyState<'_> {
+    /// Feed the next row. Returns `false` once a verdict is final (the caller
+    /// may stop reading).
+    pub fn push(&mut self, r: &Record) -> bool {
+        if self.done.is_some() {
+            return false;
+        }
+        if let Some(v) = self.check(r) {
+            self.done = Some(v);
+            return false;
+        }
+        self.prev = Some(Prev {
+            row_id: r.row_id,
+            hash: r.event_hash.clone(),
+            epoch: r.key_epoch,
+        });
+        self.checked += 1;
+        true
+    }
+
+    fn check(&self, r: &Record) -> Option<Verdict> {
+        let broken = |reason| {
+            Some(Verdict::Broken {
+                row_id: r.row_id,
+                reason,
+            })
+        };
+        if let Err(e) = r.validate() {
+            return broken(BreakReason::InvalidRecord(e.to_string()));
+        }
+        if r.chain_id != self.v.chain_id {
+            return broken(BreakReason::ChainIdMismatch);
+        }
+        match &self.prev {
+            Some(p) => {
+                if r.row_id != p.row_id + 1 {
+                    return broken(BreakReason::SeqGap {
+                        expected: p.row_id + 1,
+                    });
+                }
+                if r.prev_hash.as_deref() != Some(p.hash.as_str()) {
+                    return broken(BreakReason::PrevHashMismatch);
+                }
+                if r.key_epoch < p.epoch {
+                    return broken(BreakReason::EpochRegression);
+                }
+            }
+            None => {
+                // The first row seen. Row 1 must have no predecessor. A stream
+                // that starts later (a genesis point) is accepted as given:
+                // rows before it are out of scope.
+                if r.row_id == 1 && r.prev_hash.is_some() {
+                    return broken(BreakReason::GenesisHasPrev);
+                }
+                if r.row_id > 1 && r.prev_hash.is_none() {
+                    return broken(BreakReason::PrevHashMismatch);
+                }
+            }
+        }
+        if r.key_epoch < self.v.min_epoch {
+            return broken(BreakReason::EpochBelowMinimum);
+        }
+        if canonical::payload_hash(&r.payload_canonical) != r.payload_hash {
+            return broken(BreakReason::PayloadHashMismatch);
+        }
+        let Some(expect) = self.v.keys.event_hash(r.key_epoch, &r.hash_input()) else {
+            return Some(Verdict::KeyEpochUnknown {
+                row_id: r.row_id,
+                epoch: r.key_epoch,
+            });
+        };
+        if expect != r.event_hash {
+            return broken(BreakReason::EventHashMismatch);
+        }
+        if let Some(a) = self.v.anchors.get(&r.row_id) {
+            if a.event_hash != r.event_hash || a.key_epoch != r.key_epoch {
+                return broken(BreakReason::AnchorMismatch);
+            }
+        }
+        None
+    }
+
+    /// Finish: report the first failure, a truncation against the latest
+    /// anchor beyond the last row, or `Ok`.
+    pub fn finish(self) -> Verdict {
+        if let Some(v) = self.done {
+            return v;
+        }
+        let last = self.prev.as_ref().map(|p| p.row_id).unwrap_or(0);
+        if let Some((_, a)) = self.v.anchors.range(last + 1..).next_back() {
+            return Verdict::TruncatedSinceAnchor { anchor: a.clone() };
+        }
+        Verdict::Ok {
+            checked: self.checked,
+            last_hash: self.prev.map(|p| p.hash),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::{Event, seal};
+    use serde_json::json;
+    use std::convert::Infallible;
+
+    const CHAIN: &str = "acct-7";
+
+    fn event(i: u64) -> Event {
+        Event {
+            chain_id: CHAIN.into(),
+            event_type: "doc.update".into(),
+            actor_type: "user".into(),
+            action: "update".into(),
+            event_time: format!("2026-03-01T10:00:{:02}.000Z", i % 60),
+            payload: json!({"i": i, "note": format!("change {i}")}),
+        }
+    }
+
+    /// Build a chain of `n` rows, switching key rings at the given row ids.
+    fn chain(n: u64, rings: &[(u64, KeyRing)]) -> Vec<Record> {
+        let mut out: Vec<Record> = Vec::new();
+        for i in 1..=n {
+            let ring = rings
+                .iter()
+                .rev()
+                .find(|(from, _)| i >= *from)
+                .map(|(_, r)| r.clone())
+                .unwrap_or_default();
+            let prev = out.last().map(|r| r.event_hash.clone());
+            out.push(seal(&event(i), i, prev.as_deref(), &ring).unwrap());
+        }
+        out
+    }
+
+    fn run(v: &Verifier, rows: &[Record]) -> Verdict {
+        v.verify(rows.iter().cloned().map(Ok::<_, Infallible>))
+            .unwrap()
+    }
+
+    fn key(b: u8) -> Vec<u8> {
+        vec![b; 32]
+    }
+
+    fn ring1() -> KeyRing {
+        KeyRing::new().with_key(1, key(7)).unwrap()
+    }
+
+    #[test]
+    fn intact_chain_is_ok() {
+        let rows = chain(5, &[(1, ring1())]);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Ok {
+                checked: 5,
+                last_hash: Some(rows[4].event_hash.clone())
+            }
+        );
+    }
+
+    #[test]
+    fn empty_chain_is_ok() {
+        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &[]);
+        assert_eq!(
+            v,
+            Verdict::Ok {
+                checked: 0,
+                last_hash: None
+            }
+        );
+    }
+
+    #[test]
+    fn edited_middle_payload_is_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows[2].payload_canonical = rows[2].payload_canonical.replace("change 3", "change X");
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::PayloadHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn edited_middle_with_recomputed_payload_hash_is_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows[2].payload_canonical = rows[2].payload_canonical.replace("change 3", "change X");
+        rows[2].payload_hash = canonical::payload_hash(&rows[2].payload_canonical);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::EventHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn edited_middle_metadata_is_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows[1].actor_type = "system".into();
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 2,
+                reason: BreakReason::EventHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn epoch0_rewrite_of_one_row_breaks_the_next_link() {
+        // Epoch 0 is unkeyed: an attacker can recompute the edited row's own
+        // hash, but the next row still points at the old hash.
+        let mut rows = chain(5, &[]);
+        let mut e = event(3);
+        e.payload = json!({"i": 3, "note": "forged"});
+        rows[2] = seal(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap();
+        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 4,
+                reason: BreakReason::PrevHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn deleted_middle_row_is_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows.remove(2);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 4,
+                reason: BreakReason::SeqGap { expected: 3 }
+            }
+        );
+    }
+
+    #[test]
+    fn deleted_middle_row_with_renumbering_is_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows.remove(2);
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.row_id = i as u64 + 1;
+        }
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::PrevHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn reordered_rows_are_broken() {
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows.swap(1, 2);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::SeqGap { expected: 2 }
+            }
+        );
+    }
+
+    #[test]
+    fn deleted_tail_without_anchor_is_not_detected() {
+        // Documented limitation: without an anchor a shorter chain is valid.
+        let mut rows = chain(5, &[(1, ring1())]);
+        rows.truncate(3);
+        let v = run(&Verifier::new(CHAIN, ring1()), &rows);
+        assert_eq!(
+            v,
+            Verdict::Ok {
+                checked: 3,
+                last_hash: Some(rows[2].event_hash.clone())
+            }
+        );
+    }
+
+    #[test]
+    fn deleted_tail_with_anchor_is_truncated() {
+        let full = chain(5, &[(1, ring1())]);
+        let anchor = Anchor::for_record(&full[3]);
+        let rows = full[..3].to_vec();
+        let verifier = Verifier::new(CHAIN, ring1())
+            .with_anchors([anchor.clone()])
+            .unwrap();
+        assert_eq!(
+            run(&verifier, &rows),
+            Verdict::TruncatedSinceAnchor { anchor }
+        );
+    }
+
+    #[test]
+    fn anchored_row_with_other_hash_is_broken() {
+        let rows = chain(5, &[(1, ring1())]);
+        let mut anchor = Anchor::for_record(&rows[2]);
+        anchor.event_hash = "f".repeat(64);
+        let verifier = Verifier::new(CHAIN, ring1())
+            .with_anchors([anchor])
+            .unwrap();
+        assert_eq!(
+            run(&verifier, &rows),
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::AnchorMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn anchors_for_other_chains_are_ignored() {
+        let rows = chain(3, &[]);
+        let mut other = Anchor::for_record(&rows[2]);
+        other.chain_id = "other".into();
+        other.row_id = 99;
+        let verifier = Verifier::new(CHAIN, KeyRing::new())
+            .with_anchors([other])
+            .unwrap();
+        assert!(run(&verifier, &rows).is_ok());
+    }
+
+    #[test]
+    fn wrong_key_is_broken() {
+        let rows = chain(3, &[(1, ring1())]);
+        let wrong = KeyRing::new().with_key(1, key(8)).unwrap();
+        let v = run(&Verifier::new(CHAIN, wrong), &rows);
+        assert_eq!(
+            v,
+            Verdict::Broken {
+                row_id: 1,
+                reason: BreakReason::EventHashMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn missing_key_epoch_is_reported() {
+        let rows = chain(3, &[(1, ring1())]);
+        let v = run(&Verifier::new(CHAIN, KeyRing::new()), &rows);
+        assert_eq!(
+            v,
+            Verdict::KeyEpochUnknown {
+                row_id: 1,
+                epoch: 1
+            }
+        );
+    }
+
+    #[test]
+    fn key_rotation_verifies_across_epochs() {
+        let r1 = ring1();
+        let r2 = ring1().with_key(2, key(9)).unwrap();
+        let rows = chain(6, &[(3, r1), (5, r2.clone())]);
+        let epochs: Vec<u32> = rows.iter().map(|r| r.key_epoch).collect();
+        assert_eq!(epochs, vec![0, 0, 1, 1, 2, 2]);
+        assert!(run(&Verifier::new(CHAIN, r2.clone()), &rows).is_ok());
+        // Without the retired epoch-1 key, rows 3-4 cannot be checked.
+        let only2 = KeyRing::new().with_key(2, key(9)).unwrap();
+        assert_eq!(
+            run(&Verifier::new(CHAIN, only2), &rows),
+            Verdict::KeyEpochUnknown {
+                row_id: 3,
+                epoch: 1
+            }
+        );
+        // After rotation, requiring keyed rows rejects the legacy prefix.
+        assert_eq!(
+            run(&Verifier::new(CHAIN, r2).min_epoch(1), &rows),
+            Verdict::Broken {
+                row_id: 1,
+                reason: BreakReason::EpochBelowMinimum
+            }
+        );
+    }
+
+    #[test]
+    fn epoch_regression_is_broken() {
+        let r1 = ring1();
+        let mut rows = chain(2, &[(1, r1.clone())]);
+        let e = event(3);
+        rows.push(seal(&e, 3, Some(&rows[1].event_hash), &KeyRing::new()).unwrap());
+        assert_eq!(
+            run(&Verifier::new(CHAIN, r1), &rows),
+            Verdict::Broken {
+                row_id: 3,
+                reason: BreakReason::EpochRegression
+            }
+        );
+    }
+
+    #[test]
+    fn foreign_chain_row_is_broken() {
+        let mut rows = chain(2, &[]);
+        rows[1].chain_id = "other".into();
+        assert_eq!(
+            run(&Verifier::new(CHAIN, KeyRing::new()), &rows),
+            Verdict::Broken {
+                row_id: 2,
+                reason: BreakReason::ChainIdMismatch
+            }
+        );
+    }
+
+    #[test]
+    fn conflicting_anchors_are_rejected() {
+        let rows = chain(2, &[]);
+        let a = Anchor::for_record(&rows[1]);
+        let mut b = a.clone();
+        b.event_hash = "e".repeat(64);
+        assert!(
+            Verifier::new(CHAIN, KeyRing::new())
+                .with_anchors([a, b])
+                .is_err()
+        );
+    }
+}
