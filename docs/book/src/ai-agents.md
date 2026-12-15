@@ -44,4 +44,4 @@ python3 skills/tamperlog/scripts/check_tamperlog.py src/
 | Rows in another store | `Record::seal`, `Record::to_json`, `Record::from_json`, `Verifier` |
 | Check an export file | `ExportCheck`, or `tamperlog verify --json` |
 | Any language over HTTP | `tamperlog-server` |
-| Python | the `tamperlog` Python package |
+| Python | the `tamperlog-py` Python package (`import tamperlog`) |

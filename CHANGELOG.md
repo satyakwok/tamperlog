@@ -45,9 +45,12 @@ the project uses Semantic Versioning.
   `Idempotency-Key`), paging, tip, anchoring, verifying and exporting
   chains. Bearer token required, limits on body size, batch size and
   request time; OpenAPI description, Dockerfile and compose file.
-- Python package (`crates/tamperlog-py`, PyO3 and maturin, one abi3 wheel
+- Python package `tamperlog-py` (`crates/tamperlog-py`, imported as `tamperlog`, PyO3 and maturin, one abi3 wheel
   for Python 3.9 and newer): `KeyRing`, `Chain` and `verify_export`, tested
   with the shared vectors.
+- Features `tls-rustls` and `tls-native-tls` for TLS connections to Postgres.
+- `tamperlog-server`: `GET .../verify` answers 500 `anchors_unreadable` when
+  the anchors file cannot be read or parsed, instead of 503 `unavailable`.
 - Documentation site at https://tamperlog.satyakwok.dev with guides, a
   cookbook, the specification, `llms.txt` and `llms-full.txt`. Every Rust
   example in it runs in CI.

@@ -2,12 +2,14 @@
 
 # Python
 
-The `tamperlog` Python package keeps keyed chains in memory and verifies exports from any tamperlog writer. No database needed.
+The Python package keeps keyed chains in memory and verifies exports from any tamperlog writer. No database needed.
+Its distribution name is `tamperlog-py`; you import it as `tamperlog`.
+This project is not related to the PyPI package "tamperlog", which belongs to someone else.
 
 ```sh
 pip install maturin
 maturin build --release -m crates/tamperlog-py/Cargo.toml
-pip install target/wheels/tamperlog-*.whl
+pip install target/wheels/tamperlog_py-*.whl
 ```
 
 ```python

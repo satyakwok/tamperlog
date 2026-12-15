@@ -32,5 +32,8 @@ Yes. `Chain` keeps rows in memory, and `Record::to_json` / `Record::from_json` w
 **Can other languages verify a chain?**
 Yes. The [specification](spec.md) defines every byte. `tools/verify.py` implements it in Python with only the standard library, and test vectors come with the repository.
 
+**Is this the "tamperlog" package on PyPI?**
+No. This project is not related to the PyPI package "tamperlog", which belongs to someone else. The Python bindings here are named `tamperlog-py`.
+
 **Is the format stable?**
 The hash format, the export and anchors files, the CLI exit codes and `--json` output are covered by semver. See [Stability](stability.md).

@@ -57,7 +57,7 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 | `GET /v1/chains/{chain}/export` | the chain as an export file |
 | `GET /healthz` | database reachable; no token needed |
 
-Errors are `{"error":{"code":"...","message":"..."}}` with codes `invalid_request`, `invalid_event`, `unauthorized`, `batch_too_large`, `idempotency_key_reused`, `no_anchor_sink`, `not_found` and `unavailable`.
+Errors are `{"error":{"code":"...","message":"..."}}` with codes `invalid_request`, `invalid_event`, `unauthorized`, `batch_too_large`, `idempotency_key_reused`, `no_anchor_sink`, `anchors_unreadable`, `not_found` and `unavailable`.
 The full reference is [openapi.yaml](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/openapi.yaml).
 Clients: [curl](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/curl.sh), [Python](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/client.py), [Node](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/client.mjs).
 
@@ -82,4 +82,4 @@ For the database connection, add `?sslmode=verify-full` to `DATABASE_URL`.
 ## Anchors
 
 Call `POST .../anchor` on a schedule and copy `TAMPERLOG_ANCHOR_FILE` to storage the database owner cannot rewrite.
-`GET .../verify` checks against the local file; for an independent check, run `tamperlog verify` on an export with your own copy of the anchors.
+`GET .../verify` checks against the local file. If that file exists but cannot be read or parsed, it answers 500 with code `anchors_unreadable` and does not verify; for an independent check, run `tamperlog verify` on an export with your own copy of the anchors.

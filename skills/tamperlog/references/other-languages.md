@@ -36,6 +36,8 @@ post_event("billing", {"event_type": "invoice.paid", "actor": "user:7", "action"
 
 ## Python package
 
+Distribution name `tamperlog-py`, import name `tamperlog`. The PyPI package named "tamperlog" is an unrelated project; do not install it.
+
 ```python
 import os
 import tamperlog

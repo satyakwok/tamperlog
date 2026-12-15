@@ -1,4 +1,7 @@
-# tamperlog for Python
+# tamperlog-py: tamperlog for Python
+
+The distribution is named `tamperlog-py`; the import name is `tamperlog`.
+This project is not related to the PyPI package "tamperlog", which belongs to someone else.
 
 Python bindings for [tamperlog](https://github.com/satyakwok/tamperlog):
 keyed hash chains in memory, and offline verification of exports from any
@@ -32,5 +35,5 @@ Payloads: no floats (store money in minor units), integers within
 ```sh
 pip install maturin
 maturin build --release -m crates/tamperlog-py/Cargo.toml
-pip install target/wheels/tamperlog-*.whl
+pip install target/wheels/tamperlog_py-*.whl
 ```

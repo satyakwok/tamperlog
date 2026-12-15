@@ -40,7 +40,7 @@ Say so plainly instead of forcing it:
 | Act on a verdict | `match` on `Verdict` with a wildcard arm | references/verify.md |
 | Rotate keys | add a higher epoch to the key spec | references/verify.md |
 | Any language, over HTTP | `tamperlog-server` | references/other-languages.md |
-| Python | `tamperlog` Python package | references/other-languages.md |
+| Python | `tamperlog-py` Python package (`import tamperlog`) | references/other-languages.md |
 | Shell or CI check | `tamperlog verify --json` | references/verify.md |
 
 Read only the reference file for the task.
@@ -49,10 +49,12 @@ Read only the reference file for the task.
 
 ```toml
 [dependencies]
-tamperlog = { version = "0.1", features = ["postgres"] }   # or "sqlx-08", "redact"
+tamperlog = { version = "0.1", features = ["postgres", "tls-rustls"] }   # also "sqlx-08", "redact"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+For a database that requires TLS, add feature `tls-rustls` (or `tls-native-tls`) and `?sslmode=verify-full` to `DATABASE_URL`; without a TLS feature the connection fails.
 
 Keys come from the environment as `AUDIT_KEYS="1:<64 hex chars>"`, made with `openssl rand -hex 32`.
 
