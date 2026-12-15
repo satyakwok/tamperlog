@@ -1,0 +1,225 @@
+//! Canonical encoding, format v1.
+//!
+//! v1 is the byte format of the TypeScript writer this crate was extracted
+//! from, kept so that existing chains keep verifying. It is defined as:
+//!
+//! 1. **Redaction.** Walk the payload. An object member whose key matches
+//!    [`SECRET_KEY_PATTERN`] has its value replaced by the string `"[REDACTED]"`.
+//!    A string value matching [`SECRET_VALUE_PATTERN`] is replaced by
+//!    `"[REDACTED]"`. Redaction is best-effort: it is part of the format, not a
+//!    guarantee that no secret is ever stored.
+//! 2. **Canonical JSON.** A `null` payload becomes `{}`. Object members are
+//!    sorted by key (byte order), recursively; arrays keep their order. Output
+//!    has no whitespace. Strings use JSON escaping as produced by
+//!    `JSON.stringify` (`"`, `\`, control characters escaped, other characters
+//!    literal UTF-8).
+//! 3. **Restrictions** that keep Rust and JavaScript byte-identical: no
+//!    floating-point numbers, integers within `+-(2^53 - 1)`, object keys ASCII
+//!    only (JavaScript sorts keys by UTF-16 units, Rust by bytes; they agree on
+//!    ASCII). Payloads that break these rules are rejected, not silently changed.
+//! 4. `payload_hash = lowercase_hex(SHA-256(canonical_bytes))`.
+//!
+//! The event hash input is described in [`crate::keys`].
+
+use crate::error::Error;
+use regex::Regex;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
+
+/// Keys whose values are redacted (case-insensitive).
+pub const SECRET_KEY_PATTERN: &str = r"(?i)(api[_-]?key|secret|token|password|authorization|bearer|cookie|private[_-]?key|mnemonic|seed[_-]?phrase)";
+/// String values that are redacted.
+pub const SECRET_VALUE_PATTERN: &str =
+    r"(sk-[A-Za-z0-9]{8,}|[0-9]{6,}:AA[0-9A-Za-z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)";
+/// Replacement string for redacted values.
+pub const REDACTED: &str = "[REDACTED]";
+/// Largest integer magnitude that JavaScript represents exactly.
+pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
+/// Upper bound on the canonical payload size, in bytes.
+pub const MAX_CANONICAL_BYTES: usize = 1 << 20;
+
+fn key_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(SECRET_KEY_PATTERN).expect("static pattern compiles"))
+}
+
+fn value_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(SECRET_VALUE_PATTERN).expect("static pattern compiles"))
+}
+
+/// Apply v1 redaction (step 1) and return the redacted copy.
+pub fn redact(value: &Value) -> Value {
+    match value {
+        Value::String(s) if value_re().is_match(s) => Value::String(REDACTED.to_string()),
+        Value::Array(items) => Value::Array(items.iter().map(redact).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| {
+                    let v = if key_re().is_match(k) {
+                        Value::String(REDACTED.to_string())
+                    } else {
+                        redact(v)
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Encode an (already redacted) value as v1 canonical JSON, enforcing the
+/// restrictions in step 3.
+pub fn to_canonical(value: &Value) -> Result<String, Error> {
+    let mut out = String::new();
+    write_value(value, &mut out)?;
+    if out.len() > MAX_CANONICAL_BYTES {
+        return Err(Error::Encoding(format!(
+            "canonical payload is {} bytes, limit is {MAX_CANONICAL_BYTES}",
+            out.len()
+        )));
+    }
+    Ok(out)
+}
+
+/// Full v1 pipeline for a payload: null to `{}`, redact, canonicalize.
+pub fn canonical_payload(payload: &Value) -> Result<String, Error> {
+    let base = if payload.is_null() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        payload.clone()
+    };
+    to_canonical(&redact(&base))
+}
+
+/// `lowercase_hex(SHA-256(bytes))`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// The v1 payload hash of a canonical payload string.
+pub fn payload_hash(canonical: &str) -> String {
+    sha256_hex(canonical.as_bytes())
+}
+
+fn write_value(value: &Value, out: &mut String) -> Result<(), Error> {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => {
+            let i = if let Some(i) = n.as_i64() {
+                i
+            } else if let Some(u) = n.as_u64() {
+                i64::try_from(u).unwrap_or(i64::MAX)
+            } else {
+                return Err(Error::Encoding(
+                    "floating-point numbers are not allowed in v1 payloads".into(),
+                ));
+            };
+            if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&i) {
+                return Err(Error::Encoding(format!(
+                    "integer {n} is outside +-(2^53 - 1)"
+                )));
+            }
+            out.push_str(&i.to_string());
+        }
+        Value::String(s) => write_string(s, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_value(item, out)?;
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            if let Some(bad) = keys.iter().find(|k| !k.is_ascii()) {
+                return Err(Error::Encoding(format!(
+                    "object key {bad:?} is not ASCII (not allowed in v1)"
+                )));
+            }
+            keys.sort_unstable();
+            out.push('{');
+            for (i, k) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_string(k, out);
+                out.push(':');
+                write_value(&map[k.as_str()], out)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
+/// JSON string escaping identical to `JSON.stringify` for well-formed strings.
+fn write_string(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0C}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn sorts_keys_recursively_and_keeps_array_order() {
+        let v = json!({"b": [3, 1], "a": {"z": 1, "y": null}});
+        assert_eq!(
+            to_canonical(&v).unwrap(),
+            r#"{"a":{"y":null,"z":1},"b":[3,1]}"#
+        );
+    }
+
+    #[test]
+    fn null_payload_is_empty_object() {
+        assert_eq!(canonical_payload(&Value::Null).unwrap(), "{}");
+    }
+
+    #[test]
+    fn redacts_keys_and_values() {
+        let v = json!({"api_key": "x", "note": "has sk-ABCDEFGH12345678", "ok": "fine"});
+        assert_eq!(
+            canonical_payload(&v).unwrap(),
+            r#"{"api_key":"[REDACTED]","note":"[REDACTED]","ok":"fine"}"#
+        );
+    }
+
+    #[test]
+    fn rejects_floats_big_ints_and_non_ascii_keys() {
+        assert!(to_canonical(&json!({"x": 1.5})).is_err());
+        assert!(to_canonical(&json!({"x": 9_007_199_254_740_992_i64})).is_err());
+        assert!(to_canonical(&json!({"caf\u{e9}": 1})).is_err());
+        assert!(to_canonical(&json!({"x": 9_007_199_254_740_991_i64})).is_ok());
+    }
+
+    #[test]
+    fn escapes_like_json_stringify() {
+        let v = json!({"t": "a\"b\\c\nd\u{1}e caf\u{e9}"});
+        assert_eq!(
+            to_canonical(&v).unwrap(),
+            "{\"t\":\"a\\\"b\\\\c\\nd\\u0001e caf\u{e9}\"}"
+        );
+    }
+}
