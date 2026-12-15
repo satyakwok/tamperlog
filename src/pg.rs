@@ -44,7 +44,12 @@ pub struct PgStore {
     keys: KeyRing,
     retry: RetryPolicy,
     anchorer: Option<Anchorer>,
+    min_epoch: Option<u32>,
 }
+
+/// Lock wait limit inside an append transaction. A stuck holder makes the
+/// append fail with a lock timeout (retried) instead of waiting forever.
+pub const APPEND_LOCK_TIMEOUT: &str = "5s";
 
 impl PgStore {
     /// A store writing with the ring's current epoch. Appends are retried up
@@ -60,12 +65,21 @@ impl PgStore {
             keys,
             retry,
             anchorer: None,
+            min_epoch: None,
         }
     }
 
     /// Replace the retry policy for appends.
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {
         self.retry = policy;
+        self
+    }
+
+    /// Override the minimum key epoch used by [`verify`](Self::verify). The
+    /// default (see [`Verifier::new`]) rejects unkeyed rows when the store has
+    /// keys; pass 0 for chains that start with legacy epoch-0 rows.
+    pub fn with_min_epoch(mut self, epoch: u32) -> Self {
+        self.min_epoch = Some(epoch);
         self
     }
 
@@ -101,9 +115,13 @@ impl PgStore {
 
     /// Append `event` to its chain and return the stored record.
     pub async fn append(&self, event: &Event) -> Result<Record, Error> {
+        // Remembers what the last attempt tried to insert. If its COMMIT
+        // reached the server but the reply was lost, the next attempt finds
+        // that row at the tip and returns it instead of appending it twice.
+        let attempted = std::sync::Mutex::new(None);
         let result = retry_async(
             &self.retry,
-            || self.append_once(event),
+            || self.append_once(event, &attempted),
             is_transient,
             |d| tokio::time::sleep(equal_jitter(d, random_u32())),
         )
@@ -118,18 +136,33 @@ impl PgStore {
         }
     }
 
-    async fn append_once(&self, event: &Event) -> Result<Record, AppendError> {
+    async fn append_once(
+        &self,
+        event: &Event,
+        attempted: &std::sync::Mutex<Option<(u64, String)>>,
+    ) -> Result<Record, AppendError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query(&format!("SET LOCAL lock_timeout = '{APPEND_LOCK_TIMEOUT}'"))
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('tamperlog'), hashtext($1))")
             .bind(&event.chain_id)
             .execute(&mut *tx)
             .await?;
         let tip = tip_in(&mut tx, &event.chain_id).await?;
+        let earlier = attempted.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let (Some(t), Some((row_id, hash))) = (&tip, earlier) {
+            if t.row_id == row_id && t.event_hash == hash {
+                return Ok(t.clone());
+            }
+        }
         let (row_id, prev) = match &tip {
             Some(t) => (t.row_id + 1, Some(t.event_hash.as_str())),
             None => (1, None),
         };
         let rec = seal(event, row_id, prev, &self.keys).map_err(AppendError::Core)?;
+        *attempted.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some((rec.row_id, rec.event_hash.clone()));
         sqlx::query(&format!(
             "INSERT INTO tamperlog_events ({COLUMNS}) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
@@ -180,7 +213,10 @@ impl PgStore {
 
     /// Verify `chain_id` against `anchors` with this store's keys.
     pub async fn verify(&self, chain_id: &str, anchors: Vec<Anchor>) -> Result<Verdict, Error> {
-        let verifier = Verifier::new(chain_id, self.keys.clone()).with_anchors(anchors)?;
+        let mut verifier = Verifier::new(chain_id, self.keys.clone()).with_anchors(anchors)?;
+        if let Some(m) = self.min_epoch {
+            verifier = verifier.min_epoch(m);
+        }
         self.verify_with(chain_id, &verifier, DEFAULT_PAGE_SIZE)
             .await
     }
@@ -192,6 +228,7 @@ impl PgStore {
         verifier: &Verifier,
         page_size: i64,
     ) -> Result<Verdict, Error> {
+        let page_size = page_size.max(1);
         let mut st = verifier.start();
         let mut after = to_i64(verifier.starts_after());
         loop {
@@ -365,4 +402,31 @@ fn to_i64(v: u64) -> i64 {
 fn random_u32() -> u32 {
     let h = std::collections::hash_map::RandomState::new().hash_one(std::time::Instant::now());
     (h >> 32) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn retry_after_lost_commit_does_not_append_twice() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            println!(
+                "SKIPPED retry_after_lost_commit_does_not_append_twice: DATABASE_URL is not set"
+            );
+            return;
+        };
+        let store = PgStore::new(PgPool::connect(&url).await.unwrap(), KeyRing::new());
+        store.migrate().await.unwrap();
+        let chain = format!("lost-commit-{}", std::process::id());
+        let e = Event::now(chain.as_str(), "a.b", "user", "x", serde_json::json!({}));
+        let attempted = std::sync::Mutex::new(None);
+        // First attempt commits; pretend its reply was lost and run it again.
+        let first = store.append_once(&e, &attempted).await.unwrap();
+        let second = store.append_once(&e, &attempted).await.unwrap();
+        assert_eq!(first, second);
+        assert_eq!(store.tip(&chain).await.unwrap().unwrap().row_id, 1);
+        // A fresh append of the same event is a new row, as intended.
+        assert_eq!(store.append(&e).await.unwrap().row_id, 2);
+    }
 }
