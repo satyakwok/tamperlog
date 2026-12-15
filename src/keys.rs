@@ -67,6 +67,12 @@ impl KeyRing {
     /// Add the key for `epoch` (must be 1 or higher, at least 32 bytes).
     pub fn insert(&mut self, epoch: u32, key: Vec<u8>) -> Result<(), Error> {
         let key = Zeroizing::new(key);
+        if epoch > i32::MAX as u32 {
+            return Err(Error::Key(format!(
+                "epoch {epoch} is too large (max {})",
+                i32::MAX
+            )));
+        }
         if epoch == 0 {
             return Err(Error::Key(
                 "epoch 0 is unkeyed; keyed epochs start at 1".into(),
@@ -180,6 +186,11 @@ mod tests {
     fn rejects_short_keys_and_epoch_zero() {
         assert!(KeyRing::new().with_key(1, vec![1; 16]).is_err());
         assert!(KeyRing::new().with_key(0, vec![1; 32]).is_err());
+        assert!(
+            KeyRing::new()
+                .with_key(i32::MAX as u32 + 1, vec![1; 32])
+                .is_err()
+        );
         assert!(KeyRing::parse("1:zz").is_err());
     }
 

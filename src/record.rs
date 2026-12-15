@@ -191,7 +191,9 @@ pub fn valid_actor_or_action(s: &str) -> bool {
 
 /// Timestamps: exactly `YYYY-MM-DDTHH:MM:SS.mmmZ` and a real UTC instant.
 pub fn valid_event_time(s: &str) -> bool {
+    // Leap seconds (":60") are rejected: JavaScript never produces them.
     s.len() == 24
+        && s.get(17..19).is_some_and(|sec| sec != "60")
         && chrono::DateTime::parse_from_rfc3339(s)
             .map(|t| {
                 t.with_timezone(&chrono::Utc)
@@ -329,6 +331,7 @@ mod tests {
         assert!(!valid_event_time("2026-06-06T12:00:03.99Z"));
         assert!(!valid_event_time("2026-02-30T12:00:03.999Z"));
         assert!(!valid_event_time("2026-06-06T12:00:03.999+00:00"));
+        assert!(!valid_event_time("2016-12-31T23:59:60.000Z"));
     }
 
     #[test]

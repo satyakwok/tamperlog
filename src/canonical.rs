@@ -36,6 +36,8 @@ pub const SECRET_VALUE_PATTERN: &str =
 pub const REDACTED: &str = "[REDACTED]";
 /// Largest integer magnitude that JavaScript represents exactly.
 pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
+/// Deepest nesting of arrays and objects accepted in a payload.
+pub const MAX_DEPTH: usize = 128;
 /// Upper bound on the canonical payload size, in bytes.
 pub const MAX_CANONICAL_BYTES: usize = 1 << 20;
 
@@ -49,7 +51,29 @@ fn value_re() -> &'static Regex {
     R.get_or_init(|| Regex::new(SECRET_VALUE_PATTERN).expect("static pattern compiles"))
 }
 
-/// Apply v1 redaction (step 1) and return the redacted copy.
+/// Check nesting depth without recursion, so hostile values cannot overflow
+/// the stack before they are rejected.
+fn check_depth(value: &Value) -> Result<(), Error> {
+    let mut stack = vec![(value, 0_usize)];
+    while let Some((v, d)) = stack.pop() {
+        let children: Box<dyn Iterator<Item = &Value>> = match v {
+            Value::Array(a) => Box::new(a.iter()),
+            Value::Object(o) => Box::new(o.values()),
+            _ => continue,
+        };
+        if d + 1 > MAX_DEPTH {
+            return Err(Error::Encoding(format!(
+                "payload nesting exceeds {MAX_DEPTH} levels"
+            )));
+        }
+        stack.extend(children.map(|c| (c, d + 1)));
+    }
+    Ok(())
+}
+
+/// Apply v1 redaction (step 1) and return the redacted copy. Recursive: call
+/// it only on values that passed the depth check (as [`canonical_payload`]
+/// does).
 pub fn redact(value: &Value) -> Value {
     match value {
         Value::String(s) if value_re().is_match(s) => Value::String(REDACTED.to_string()),
@@ -73,6 +97,7 @@ pub fn redact(value: &Value) -> Value {
 /// Encode an (already redacted) value as v1 canonical JSON, enforcing the
 /// restrictions in step 3.
 pub fn to_canonical(value: &Value) -> Result<String, Error> {
+    check_depth(value)?;
     let mut out = String::new();
     write_value(value, &mut out)?;
     if out.len() > MAX_CANONICAL_BYTES {
@@ -94,6 +119,7 @@ pub fn to_canonical(value: &Value) -> Result<String, Error> {
 /// # Ok::<(), tamperlog::Error>(())
 /// ```
 pub fn canonical_payload(payload: &Value) -> Result<String, Error> {
+    check_depth(payload)?;
     let base = if payload.is_null() {
         Value::Object(serde_json::Map::new())
     } else {
@@ -212,6 +238,20 @@ mod tests {
             canonical_payload(&v).unwrap(),
             r#"{"api_key":"[REDACTED]","note":"[REDACTED]","ok":"fine"}"#
         );
+    }
+
+    #[test]
+    fn rejects_deep_nesting_without_recursing() {
+        let nest = |depth: usize| {
+            let mut v = json!(1);
+            for _ in 0..depth {
+                v = json!([v]);
+            }
+            v
+        };
+        assert!(canonical_payload(&nest(MAX_DEPTH)).is_ok());
+        assert!(canonical_payload(&nest(MAX_DEPTH + 1)).is_err());
+        assert!(to_canonical(&nest(1_000)).is_err());
     }
 
     #[test]
