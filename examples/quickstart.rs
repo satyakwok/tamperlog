@@ -23,6 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sink.write(&Anchor::for_record(rows.last().unwrap()))?;
     let anchors = tamperlog::anchor::read_anchors(sink.path())?;
     let verdict = Verifier::new("billing", keys)
+        .min_epoch(1)
         .with_anchors(anchors)?
         .verify(rows.into_iter().map(Ok::<_, std::convert::Infallible>))?;
     assert!(matches!(verdict, Verdict::Ok { checked: 3, .. }));
