@@ -1,17 +1,26 @@
 # tamperlog
 
-Tamper-evident, Postgres-native audit log for Rust: hash-chained rows, rotating HMAC keys, tip anchors and offline verification, with its limits stated plainly.
+[![CI](https://github.com/satyakwok/tamperlog/actions/workflows/ci.yml/badge.svg)](https://github.com/satyakwok/tamperlog/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
+A tamper-evident audit log for Postgres, honest about what it cannot detect.
+
+- **Tamper-evident.** Every row carries the hash of the row before it; editing, deleting or reordering a row breaks the chain at that row.
+- **Keyed.** HMAC-SHA256 with per-row key epochs, so keys rotate without rewriting history. Epoch 0 (plain SHA-256) is legacy only.
+- **Anchored.** Tip anchors name a committed row and live outside the database, so deleting the newest rows is caught.
+- **Streaming verify.** Constant memory over any iterator or paginated query, with a precise `Verdict`.
+- **Offline CLI.** `tamperlog verify` checks a JSONL export with no database.
 
 ## Install
 
 ```sh
-cargo add tamperlog                      # core, file anchors, CLI; no database
-cargo add tamperlog --features postgres  # Postgres store (also enables `anchorer`)
+cargo add tamperlog
 ```
 
-Feature `anchorer` alone adds time-bounded, circuit-broken anchor sinks and a health report.
+- `postgres`: migration, locked append that cannot fork, paginated verify, JSONL export, `anchor()`.
+- `anchorer`: time-bounded, circuit-broken anchor sinks and a health report (included by `postgres`).
 
-## Example
+## Quickstart
 
 ```rust
 use tamperlog::{record::seal, *};
@@ -31,19 +40,19 @@ assert!(matches!(verdict, Verdict::Ok { checked: 3, .. }));
 println!("{verdict}"); // OK: 3 rows, last hash ...
 ```
 
-New chains should use a key (epoch 1 or higher) and `min_epoch(1)`. Epoch 0 (unkeyed SHA-256) is legacy only.
-With Postgres, `PgStore::append`, `PgStore::anchor` and `PgStore::verify` do the same against a table.
+With `postgres`, `PgStore::append`, `PgStore::anchor` and `PgStore::verify` do the same against a table.
 
-## Detects / Does not detect
+## What it does not detect
 
-| Change to the stored log | Result |
-|---|---|
-| Edit, delete or reorder a row in the middle | Detected: `Broken { row_id, reason }` |
-| Insert a forged row without the key | Detected (keyed epochs) |
-| Delete rows from the end, an anchor names a deleted row | Detected: `TruncatedSinceAnchor` |
-| Delete rows from the end, no anchor past them | Not detected |
-| Full rewrite by someone holding the key | Not detected, unless an earlier anchor is out of their reach |
-| Rows before the first row you verify (pre-genesis) | Not detected |
+tamperlog makes tampering visible; it does not make it impossible.
+
+| Case | Why | Mitigation |
+|---|---|---|
+| Rows deleted from the end, no anchor past them | A shorter chain is still a valid chain | Anchor often, to storage the database owner cannot rewrite |
+| Full rewrite by someone holding the key | They can produce a new valid chain | Keep keys off the database host; keep earlier anchors out of reach |
+| Rewrite of an unkeyed (epoch 0) chain | Anyone can recompute SHA-256 | Use keyed epochs and verify with `min_epoch(1)` |
+| Rows before the first row you verify | Verification starts where the stream starts | Verify from row 1 |
+| Events that were never written | A log only proves what it contains | Out of scope: emit events from every code path that changes data |
 
 ## CLI
 
@@ -53,6 +62,12 @@ AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anc
 
 Exit codes: 0 intact, 1 tampering evidence, 2 unknown key epoch, 3 usage or input error.
 
-Built with [reliakit](https://github.com/satyakwok/reliakit).
+## Safety
 
-License: MIT or Apache-2.0. Requires Rust 1.85+ and PostgreSQL 14+.
+- `#![forbid(unsafe_code)]` in the library and the CLI.
+- Cryptography comes from RustCrypto (`sha2`, `hmac`); nothing is hand-rolled.
+- Built with [reliakit](https://github.com/satyakwok/reliakit) for secrets, retries, timeouts, circuit breaking, JSON limits, validation and health.
+
+## License
+
+MIT or Apache-2.0, at your option. MSRV: Rust 1.85. PostgreSQL 14 or newer.
