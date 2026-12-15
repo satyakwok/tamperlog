@@ -20,14 +20,15 @@ const USAGE: &str = "usage: tamperlog verify --input <chain.jsonl> [--anchors <a
                without it, deleted rows at the end of the chain go unnoticed)
   --key-env    environment variable holding keys as \"1:<hex>,2:<hex>\"
   --chain      chain id to verify (default: the chain of the first record)
-  --min-epoch  reject rows with a lower key epoch (blocks unkeyed rewrites)";
+  --min-epoch  reject rows with a lower key epoch; default 1 when keys are
+               given (unkeyed rewrites fail), use 0 for legacy epoch-0 rows";
 
 struct Args {
     input: String,
     anchors: Option<String>,
     key_env: Option<String>,
     chain: Option<String>,
-    min_epoch: u32,
+    min_epoch: Option<u32>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -42,7 +43,7 @@ fn parse_args() -> Result<Args, String> {
         anchors: None,
         key_env: None,
         chain: None,
-        min_epoch: 0,
+        min_epoch: None,
     };
     while let Some(flag) = it.next() {
         if flag == "-h" || flag == "--help" {
@@ -55,7 +56,7 @@ fn parse_args() -> Result<Args, String> {
             "--key-env" => a.key_env = Some(value),
             "--chain" => a.chain = Some(value),
             "--min-epoch" => {
-                a.min_epoch = value.parse().map_err(|_| "--min-epoch must be a number")?;
+                a.min_epoch = Some(value.parse().map_err(|_| "--min-epoch must be a number")?);
             }
             other => return Err(format!("unknown flag {other:?}")),
         }
@@ -66,18 +67,26 @@ fn parse_args() -> Result<Args, String> {
     Ok(a)
 }
 
-fn run(a: Args) -> Result<Verdict, String> {
+/// Why verification could not produce an `Ok`.
+enum Fail {
+    /// Bad arguments or unreadable input (exit 3).
+    Input(String),
+    /// The inputs themselves show tampering (exit 1).
+    Evidence(String),
+}
+
+fn run(a: Args) -> Result<Verdict, Fail> {
     let keys = match &a.key_env {
         Some(var) => {
             let spec = std::env::var(var)
                 .map(zeroize::Zeroizing::new)
-                .map_err(|_| format!("environment variable {var} is not set"))?;
-            KeyRing::parse(&spec).map_err(|e| e.to_string())?
+                .map_err(|_| Fail::Input(format!("environment variable {var} is not set")))?;
+            KeyRing::parse(&spec).map_err(|e| Fail::Input(e.to_string()))?
         }
         None => KeyRing::new(),
     };
     let anchors = match &a.anchors {
-        Some(p) => read_anchors(p).map_err(|e| format!("{p}: {e}"))?,
+        Some(p) => read_anchors(p).map_err(|e| Fail::Input(format!("{p}: {e}")))?,
         None => {
             eprintln!(
                 "warning: no --anchors given; deletion of the newest rows cannot be detected"
@@ -85,28 +94,32 @@ fn run(a: Args) -> Result<Verdict, String> {
             Vec::new()
         }
     };
-    let open = || -> Result<JsonlReader<BufReader<File>, Record>, String> {
-        let f = File::open(&a.input).map_err(|e| format!("{}: {e}", a.input))?;
-        Ok(JsonlReader::new(BufReader::new(f)))
+    // Open the input once, so pipes such as /dev/stdin work.
+    let f = File::open(&a.input).map_err(|e| Fail::Input(format!("{}: {e}", a.input)))?;
+    let mut rows = JsonlReader::<_, Record>::new(BufReader::new(f)).peekable();
+    let chain = match (&a.chain, rows.peek()) {
+        (Some(c), _) => c.clone(),
+        (None, Some(Ok(r))) => r.chain_id.clone(),
+        (None, _) => anchors
+            .first()
+            .map(|x| x.chain_id.clone())
+            .unwrap_or_default(),
     };
-    let chain = match &a.chain {
-        Some(c) => c.clone(),
-        None => match open()?.next() {
-            Some(Ok(r)) => r.chain_id,
-            Some(Err(e)) => return Err(format!("{}: {e}", a.input)),
-            None => anchors
-                .first()
-                .map(|x| x.chain_id.clone())
-                .unwrap_or_default(),
-        },
-    };
-    let verifier = Verifier::new(chain, keys)
+    if !anchors.is_empty() && !anchors.iter().any(|x| x.chain_id == chain) {
+        return Err(Fail::Evidence(format!(
+            "none of the {} anchors names chain {chain:?}; the input may be a different chain",
+            anchors.len()
+        )));
+    }
+    let mut verifier = Verifier::new(chain, keys)
         .with_anchors(anchors)
-        .map_err(|e| e.to_string())?
-        .min_epoch(a.min_epoch);
+        .map_err(|e| Fail::Evidence(format!("anchors file: {e}")))?;
+    if let Some(m) = a.min_epoch {
+        verifier = verifier.min_epoch(m);
+    }
     verifier
-        .verify(open()?)
-        .map_err(|e| format!("{}: {e}", a.input))
+        .verify(rows)
+        .map_err(|e| Fail::Input(format!("{}: {e}", a.input)))
 }
 
 fn main() -> ExitCode {
@@ -130,7 +143,11 @@ fn main() -> ExitCode {
                 _ => ExitCode::from(1),
             }
         }
-        Err(e) => {
+        Err(Fail::Evidence(e)) => {
+            println!("BROKEN: {e}");
+            ExitCode::from(1)
+        }
+        Err(Fail::Input(e)) => {
             eprintln!("error: {e}");
             ExitCode::from(3)
         }

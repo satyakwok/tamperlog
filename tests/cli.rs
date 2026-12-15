@@ -101,3 +101,95 @@ fn verify_exit_codes() {
     assert_eq!(code, 3);
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+fn run_cli(args: &[&str], keys: &str, stdin: Option<&[u8]>) -> (i32, String) {
+    use std::io::Write;
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tamperlog"));
+    cmd.arg("verify")
+        .args(args)
+        .arg("--key-env")
+        .arg("TL_TEST_KEYS");
+    cmd.env("TL_TEST_KEYS", keys);
+    cmd.stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    if let Some(data) = stdin {
+        pipe.write_all(data).unwrap();
+    }
+    drop(pipe);
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+/// Regressions from the security review.
+#[test]
+fn review_regressions() {
+    use tamperlog::Chain;
+    let d = dir("review");
+    let keys = format!("1:{KEY_HEX}");
+    let ring = KeyRing::parse(&keys).unwrap();
+    let export = |c: &Chain, name: &str| {
+        let p = d.join(name);
+        let mut f = std::fs::File::create(&p).unwrap();
+        c.export_jsonl(&mut f).unwrap();
+        p
+    };
+    let mut billing = Chain::new("billing", ring.clone());
+    let mut other = Chain::new("billing-test", ring.clone());
+    let mut unkeyed = Chain::new("billing", KeyRing::new());
+    for i in 0..3 {
+        for c in [&mut billing, &mut other, &mut unkeyed] {
+            c.record("invoice.paid", "user", "pay", json!({ "i": i }))
+                .unwrap();
+        }
+    }
+    let anchors = d.join("anchors.jsonl");
+    FileSink::new(&anchors)
+        .write(&billing.anchor().unwrap())
+        .unwrap();
+    let a = anchors.to_str().unwrap();
+
+    // A different chain handed over in place of the anchored one.
+    let p = export(&other, "other.jsonl");
+    let (code, out) = run_cli(
+        &["--input", p.to_str().unwrap(), "--anchors", a],
+        &keys,
+        None,
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("none of the 1 anchors"), "{out}");
+
+    // An unkeyed rewrite is rejected by default when keys are given.
+    let p = export(&unkeyed, "unkeyed.jsonl");
+    let (code, out) = run_cli(&["--input", p.to_str().unwrap()], &keys, None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("key epoch below"), "{out}");
+
+    // Input from a pipe is read once and verifies.
+    let mut buf = Vec::new();
+    billing.export_jsonl(&mut buf).unwrap();
+    let (code, out) = run_cli(
+        &["--input", "/dev/stdin", "--anchors", a],
+        &keys,
+        Some(&buf),
+    );
+    assert_eq!(code, 0, "{out}");
+
+    // Conflicting anchors are tampering evidence, not an input error.
+    let mut forged = billing.anchor().unwrap();
+    forged.event_hash = "0".repeat(64);
+    FileSink::new(&anchors).write(&forged).unwrap();
+    let p = export(&billing, "billing.jsonl");
+    let (code, out) = run_cli(
+        &["--input", p.to_str().unwrap(), "--anchors", a],
+        &keys,
+        None,
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("conflicting anchors"), "{out}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
