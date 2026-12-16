@@ -9,6 +9,7 @@ license.workspace = true
 readme = "../../README.md"
 repository.workspace = true
 documentation = "https://docs.rs/tamperlog"
+homepage = "https://tamperlog.satyakwok.dev"
 keywords = ["audit", "tamper-evident", "hash-chain", "postgres", "hmac"]
 categories = ["cryptography", "database", "command-line-utilities"]
 publish = true
