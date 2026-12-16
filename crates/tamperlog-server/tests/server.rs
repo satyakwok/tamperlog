@@ -292,8 +292,32 @@ async fn limits() {
     let (s, _, _) = call(&app, "POST", &format!("{base}/events"), Some(event(1)), &[]).await;
     assert_eq!(s, StatusCode::REQUEST_TIMEOUT);
     tx.rollback().await.unwrap();
-    let (s, _, _) = call(&app, "POST", &format!("{base}/events"), Some(event(1)), &[]).await;
-    assert_eq!(s, StatusCode::CREATED);
+
+    // After the lock is free the chain takes appends again. The timed-out
+    // request's database session was still waiting for the lock, so it gets
+    // the lock next and holds it until its dropped connection is cleaned up.
+    // That can take longer than 300 ms on a busy machine, so this append uses
+    // the default request timeout.
+    let normal = app_with_timeout(&c, pool, Config::default().request_timeout);
+    let (s, b, _) = call(
+        &normal,
+        "POST",
+        &format!("{base}/events"),
+        Some(event(1)),
+        &[],
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&b));
+}
+
+fn app_with_timeout(c: &Config, pool: sqlx::PgPool, request_timeout: Duration) -> Router {
+    let c = Config {
+        request_timeout,
+        token: c.token.clone(),
+        anchor_file: c.anchor_file.clone(),
+        ..Config::default()
+    };
+    app(&c, pool, keys()).unwrap()
 }
 
 #[tokio::test]
