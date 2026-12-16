@@ -1,0 +1,218 @@
+# tamperlog-py on PyPI: wheels for Linux (manylinux x86_64, aarch64), macOS
+# (x86_64, arm64) and Windows (x86_64), plus an sdist. Each wheel is tested
+# with pytest on its own platform, the sdist is built from source and tested,
+# then everything is published with PyPI Trusted Publishing (no token).
+#
+# Publishing runs only for a tag tamperlog-py-v<version>, pushed or given to a
+# manual run. Pull requests that touch the package build and test, never
+# publish.
+name: Python release
+
+on:
+  push:
+    tags: ["tamperlog-py-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release, for example tamperlog-py-v0.1.0"
+        required: true
+  pull_request:
+    paths:
+      - "crates/tamperlog-py/**"
+      - "crates/tamperlog/src/**"
+      - "crates/tamperlog/Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/python-release.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.tag.outputs.ref }}
+      release: ${{ steps.tag.outputs.release }}
+    steps:
+      - name: Resolve the tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            { echo "ref=$GITHUB_SHA"; echo "release=false"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          case "$tag" in
+            tamperlog-py-v[0-9]*) ;;
+            *) echo "::error::$tag is not a tamperlog-py-v<version> tag"; exit 1 ;;
+          esac
+          {
+            echo "tag=$tag"
+            echo "ref=refs/tags/$tag"
+            echo "release=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.ref }}
+          persist-credentials: false
+
+      # pyproject.toml is what PyPI sees; Cargo.toml must agree with it.
+      - name: Check the versions
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          py="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/tamperlog-py/pyproject.toml | head -1)"
+          rs="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/tamperlog-py/Cargo.toml | head -1)"
+          echo "pyproject.toml: $py, Cargo.toml: $rs, tag: ${TAG:-none}"
+          if [ "$py" != "$rs" ]; then
+            echo "::error::pyproject.toml says $py, Cargo.toml says $rs"
+            exit 1
+          fi
+          if [ -n "$TAG" ] && [ "${TAG#tamperlog-py-v}" != "$py" ]; then
+            echo "::error::tag $TAG does not match version $py in crates/tamperlog-py/pyproject.toml"
+            exit 1
+          fi
+
+  wheels:
+    name: Wheel ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64, manylinux: auto }
+          - { name: macos-x86_64, runner: macos-15-intel, target: x86_64 }
+          - { name: macos-arm64, runner: macos-14, target: aarch64 }
+          - { name: windows-x86_64, runner: windows-latest, target: x64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --out dist -m crates/tamperlog-py/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Source distribution
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist -m crates/tamperlog-py/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  test:
+    name: Test ${{ matrix.name }} (Python ${{ matrix.python }})
+    needs: [version, wheels]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, python: "3.9" }
+          - { name: linux-x86_64, runner: ubuntu-latest, python: "3.13" }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, python: "3.12" }
+          - { name: macos-x86_64, runner: macos-15-intel, python: "3.12" }
+          - { name: macos-arm64, runner: macos-14, python: "3.12" }
+          - { name: windows-x86_64, runner: windows-latest, python: "3.12" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist
+      # Install only from dist, so the test uses the wheel built above.
+      - name: Install the wheel
+        shell: bash
+        run: |
+          python -m pip install pytest
+          python -m pip install --no-index --find-links dist tamperlog-py
+          python -m pip show tamperlog-py
+      - name: Test
+        shell: bash
+        run: |
+          cd crates/tamperlog-py
+          python -c "import tamperlog, sys; print(tamperlog.__file__); assert 'site-packages' in tamperlog.__file__"
+          python -m pytest -q tests
+
+  test-sdist:
+    name: Test sdist
+    needs: [version, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - name: Install from source
+        run: |
+          python -m pip install pytest
+          python -m pip install dist/*.tar.gz
+      - name: Test
+        run: python -m pytest -q crates/tamperlog-py/tests
+
+  publish:
+    name: Publish to PyPI
+    if: needs.version.outputs.release == 'true'
+    needs: [version, test, test-sdist]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tamperlog-py/
+    permissions:
+      # Trusted Publishing: PyPI accepts this workflow's OIDC token. No password.
+      id-token: write
+    steps:
+      # Every artifact of this run is a wheel or the sdist.
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
