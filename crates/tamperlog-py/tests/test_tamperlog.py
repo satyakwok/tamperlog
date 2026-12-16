@@ -9,7 +9,7 @@ import pytest
 import tamperlog
 
 VECTORS = pathlib.Path(__file__).resolve().parents[2] / "tamperlog" / "tests" / "vectors"
-CASES = json.loads((VECTORS / "verify" / "cases.json").read_text())
+CASES = json.loads((VECTORS / "verify" / "cases.json").read_text(encoding="utf-8"))
 KEY = "1:" + "07" * 32
 
 
@@ -21,7 +21,7 @@ def without_message(report):
 def test_verify_vectors(case):
     files = VECTORS / "verify" / "files"
     export = (files / case["export"]).read_bytes().decode("utf-8")
-    anchors = (files / case["anchors"]).read_text() if case["anchors"] else None
+    anchors = (files / case["anchors"]).read_text(encoding="utf-8") if case["anchors"] else None
     report = tamperlog.verify_export(
         export, anchors=anchors, keys=case["keys"], min_epoch=case["min_epoch"], chain=case["chain"]
     )
@@ -29,8 +29,8 @@ def test_verify_vectors(case):
 
 
 def hash_vectors():
-    inputs = json.loads((VECTORS / "v1_inputs.json").read_text())
-    expected = json.loads((VECTORS / "v1_expected.json").read_text())
+    inputs = json.loads((VECTORS / "v1_inputs.json").read_text(encoding="utf-8"))
+    expected = json.loads((VECTORS / "v1_expected.json").read_text(encoding="utf-8"))
     # A Chain starts at row 1, so only first-row vectors without redaction apply.
     return [(i, e) for i, e in zip(inputs, expected) if i["prev_hash"] is None and not i.get("redact")]
 
