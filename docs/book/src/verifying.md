@@ -54,7 +54,7 @@ fn alert_text(verdict: &Verdict) -> Option<String> {
 ## The CLI
 
 ```sh
-cargo install --git https://github.com/satyakwok/tamperlog tamperlog
+cargo install tamperlog
 AUDIT_KEYS="1:<64 hex chars>" tamperlog verify \
   --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --json
 ```

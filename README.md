@@ -136,6 +136,7 @@ println!("{}", store.verify(&billing, Anchor::read_file("anchors.jsonl")?).await
 ## CLI
 
 ```sh
+cargo install tamperlog
 AUDIT_KEYS="1:<64 hex chars>" tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --json
 # {"result":"ok","exit_code":0,"chain_id":"billing","checked":2,"last_hash":"9c1f..."}
 ```

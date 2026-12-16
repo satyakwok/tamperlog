@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-From a shell or CI job:
+From a shell or CI job (`cargo install tamperlog`):
 
 ```sh
 tamperlog verify --input chain.jsonl --anchors anchors.jsonl --key-env AUDIT_KEYS --chain billing --json
