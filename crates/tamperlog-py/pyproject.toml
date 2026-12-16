@@ -9,14 +9,20 @@ description = "Tamper-evident audit log: keyed hash chains and offline verificat
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
     "Topic :: Security :: Cryptography",
+    "Topic :: System :: Logging",
+    "Operating System :: OS Independent",
 ]
 
 [project.urls]
-Repository = "https://github.com/satyakwok/tamperlog"
+Homepage = "https://tamperlog.satyakwok.dev"
+Documentation = "https://tamperlog.satyakwok.dev/python.html"
+Source = "https://github.com/satyakwok/tamperlog/tree/main/crates/tamperlog-py"
+Changelog = "https://github.com/satyakwok/tamperlog/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 python-source = "python"

@@ -3,7 +3,7 @@
 The distribution is named `tamperlog-py`; the import name is `tamperlog`.
 This project is not related to the PyPI package "tamperlog", which belongs to someone else.
 
-Python bindings for [tamperlog](https://github.com/satyakwok/tamperlog):
+Python bindings for [tamperlog](https://tamperlog.satyakwok.dev) ([source](https://github.com/satyakwok/tamperlog/tree/main/crates/tamperlog-py), [docs](https://tamperlog.satyakwok.dev/python.html)):
 keyed hash chains in memory, and offline verification of exports from any
 tamperlog writer. No database needed.
 
