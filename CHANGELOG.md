@@ -3,6 +3,9 @@
 All notable changes are listed here. The format follows Keep a Changelog and
 the project uses Semantic Versioning.
 
+This file covers the `tamperlog` crate. tamperlog-server has its own
+[changelog](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/CHANGELOG.md).
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

@@ -1,6 +1,6 @@
 # tamperlog-server
 
-An HTTP front for [tamperlog](../../README.md) chains in Postgres, so any
+An HTTP front for [tamperlog](https://tamperlog.satyakwok.dev) chains in Postgres, so any
 language can append, read, anchor, verify and export them.
 
 ## Run it
@@ -8,15 +8,15 @@ language can append, read, anchor, verify and export them.
 ```sh
 export TAMPERLOG_TOKEN=$(openssl rand -hex 32)
 export TAMPERLOG_KEYS=1:$(openssl rand -hex 32)
-docker compose -f crates/tamperlog-server/docker-compose.yml up --build
+cargo install tamperlog-server
+DATABASE_URL=postgres://... TAMPERLOG_ANCHOR_FILE=/mnt/offsite/anchors.jsonl tamperlog-server
 ```
 
-Or build and run the binary:
+Or with Docker and a Postgres, from a clone of the
+[repository](https://github.com/satyakwok/tamperlog):
 
 ```sh
-cargo build --release -p tamperlog-server
-DATABASE_URL=postgres://... TAMPERLOG_TOKEN=... TAMPERLOG_KEYS=1:... \
-TAMPERLOG_ANCHOR_FILE=/mnt/offsite/anchors.jsonl ./target/release/tamperlog-server
+docker compose -f crates/tamperlog-server/docker-compose.yml up --build
 ```
 
 | Setting | Default |
@@ -55,8 +55,8 @@ curl http://127.0.0.1:8080/v1/chains/billing/verify -H "Authorization: Bearer $T
 | `GET /v1/chains/{chain}/export` | the chain as an export file, for `tamperlog verify` |
 | `GET /healthz` | database reachable; no token needed |
 
-Full reference: [openapi.yaml](openapi.yaml). Clients:
-[curl](clients/curl.sh), [Python](clients/client.py), [Node](clients/client.mjs).
+Full reference: [openapi.yaml](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/openapi.yaml). Clients:
+[curl](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/curl.sh), [Python](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/client.py), [Node](https://github.com/satyakwok/tamperlog/blob/main/crates/tamperlog-server/clients/client.mjs).
 
 ## Idempotency
 

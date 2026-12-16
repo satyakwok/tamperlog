@@ -8,12 +8,16 @@ description = "HTTP server for tamperlog: append, read, anchor, verify and expor
 license.workspace = true
 readme = "README.md"
 repository.workspace = true
+homepage = "https://tamperlog.satyakwok.dev/server.html"
+documentation = "https://docs.rs/tamperlog-server"
 keywords = ["audit", "tamper-evident", "http", "postgres"]
 categories = ["web-programming::http-server", "database"]
-publish.workspace = true
+publish = true
+# The Dockerfile, compose file and client scripts stay in the repository.
+include = ["src/**", "migrations/**", "tests/**", "openapi.yaml", "README.md", "CHANGELOG.md", "LICENSE-*"]
 
 [dependencies]
-tamperlog = { path = "../tamperlog", features = ["sqlx-08"] }
+tamperlog = { version = "0.1.0", path = "../tamperlog", features = ["sqlx-08"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tower-http = { version = "0.6", features = ["limit", "timeout"] }
